@@ -1,0 +1,6 @@
+# Testing hash comment
+// Testing slash comment
+
+value = 100
+display(value) // Inline comment
+display("ORCA") # Another inline comment

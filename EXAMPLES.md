@@ -1,0 +1,286 @@
+# ORCA V1 Examples
+
+Every example below uses only verified ORCA V1 syntax and standard built-ins (`ORCA 0.1.0`). Save any snippet as a `.orca` file and run it with:
+
+```bash
+python orca.py <filename>.orca
+```
+
+---
+
+## 1. Hello World
+
+```text
+// hello_world.orca
+display("Hello, World!")
+```
+
+Expected output:
+
+```text
+Hello, World!
+```
+
+---
+
+## 2. Calculator
+
+```text
+// calculator.orca
+a = float(input("Enter first number: "))
+op = input("Enter operator (+, -, *, /, %): ").trim()
+b = float(input("Enter second number: "))
+
+if op == "+" {
+    display(a + b)
+} elif op == "-" {
+    display(a - b)
+} elif op == "*" {
+    display(a * b)
+} elif op == "/" {
+    display(a / b)
+} elif op == "%" {
+    display(a % b)
+} else {
+    display("Unsupported operator: " + op)
+}
+```
+
+---
+
+## 3. Even/Odd Checker
+
+```text
+// even_odd.orca
+n = int(input("Enter an integer: "))
+
+if n % 2 == 0 {
+    display(str(n) + " is even")
+} else {
+    display(str(n) + " is odd")
+}
+```
+
+---
+
+## 4. Factorial
+
+```text
+// factorial.orca
+fn factorial(n) {
+    if n < 0 {
+        return null
+    }
+    result = 1
+    each i in 1..n {
+        result = result * i
+    }
+    return result
+}
+
+display(factorial(0))
+display(factorial(5))
+```
+
+Expected output:
+
+```text
+1
+120
+```
+
+---
+
+## 5. Fibonacci
+
+```text
+// fibonacci.orca
+fn fibonacci(count) {
+    a = 0
+    b = 1
+    result = []
+
+    repeat count {
+        result.append(a)
+        next_val = a + b
+        a = b
+        b = next_val
+    }
+
+    return result
+}
+
+display(fibonacci(8))
+```
+
+Expected output:
+
+```text
+[0, 1, 1, 2, 3, 5, 8, 13]
+```
+
+---
+
+## 6. List Operations
+
+```text
+// list_operations.orca
+numbers = [10, 20, 30, 40]
+numbers.append(50)
+numbers.insert(1, 15)
+numbers[0] = 5
+
+display(numbers)
+display(numbers[1:4])
+display(numbers.index(30))
+
+removed = numbers.pop()
+display("Removed: " + str(removed))
+
+numbers.reverse()
+display(numbers)
+display("Length: " + str(numbers.length()))
+```
+
+Expected output:
+
+```text
+[5, 15, 20, 30, 40, 50]
+[15, 20, 30]
+3
+Removed: 50
+[40, 30, 20, 15, 5]
+Length: 5
+```
+
+---
+
+## 7. Dictionary Operations
+
+```text
+// dictionary_operations.orca
+student = {
+    "name": "Nikhil",
+    "age": 24,
+    "scores": [88, 92, 95]
+}
+
+student["city"] = "Noida"
+
+display(student["name"])
+display(student.contains("city"))
+display(student.keys())
+
+student.remove("age")
+display(student.length())
+display(student)
+```
+
+Expected output:
+
+```text
+Nikhil
+true
+['name', 'age', 'scores', 'city']
+3
+{'name': 'Nikhil', 'scores': [88, 92, 95], 'city': 'Noida'}
+```
+
+---
+
+## 8. Functions and Closures
+
+```text
+// closures.orca
+fn make_counter(start = 0) {
+    count = start
+
+    fn next() {
+        nonlocal count
+        count = count + 1
+        return count
+    }
+
+    return next
+}
+
+counter = make_counter(start = 10)
+display(counter())
+display(counter())
+display(counter())
+```
+
+Expected output:
+
+```text
+11
+12
+13
+```
+
+---
+
+## 9. Student Marks Calculator
+
+```text
+// student_marks.orca
+fn calculate_grade(avg) {
+    if avg >= 90 {
+        return "A+"
+    } elif avg >= 80 {
+        return "A"
+    } elif avg >= 70 {
+        return "B"
+    } elif avg >= 60 {
+        return "C"
+    } else {
+        return "D"
+    }
+}
+
+marks = [85, 90, 78, 92, 88]
+total = 0
+
+each m in marks {
+    total = total + m
+}
+
+average = total / marks.length()
+display("Total: " + str(total))
+display("Average: " + str(average))
+display("Grade: " + calculate_grade(average))
+```
+
+Expected output:
+
+```text
+Total: 433
+Average: 86.6
+Grade: A
+```
+
+---
+
+## 10. Number Guessing Game
+
+> **Note:** ORCA V1 does not include a random-number generator built-in, so this example uses a fixed secret number (`7`) to demonstrate the loop, input conversion, and conditional logic using supported V1 features.
+
+```text
+// guessing_game.orca
+secret = 7
+guess = 0
+attempts = 0
+
+while guess != secret {
+    guess = int(input("Guess a number (1-10): "))
+    attempts = attempts + 1
+
+    if guess < secret {
+        display("Too low!")
+    } elif guess > secret {
+        display("Too high!")
+    } else {
+        display("Correct in " + str(attempts) + " attempts!")
+    }
+}
+```
