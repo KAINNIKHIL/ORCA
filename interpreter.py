@@ -20,20 +20,32 @@ from parser import (
     FunctionDefNode,
     FunctionCallNode,
     ReturnNode,
-    NonlocalNode,
+    OuterNode,
     BreakNode,
     ContinueNode,
     MethodCallNode,
     SliceNode,
     DictionaryNode,
-    NullNode
+    NullNode,
+    TryNode,
+    ThrowNode,
+    ImportNode,
+    ClassNode,
+    Parser,
+    ThisNode,
+    ParentNode,
+    InstancePropertyAssignNode,
+    InstancePropertyAccessNode,
 )
+from lexer import Lexer
+from pathlib import Path
 from errors import (
     OrcaNameError,
     OrcaTypeError,
     OrcaRuntimeError,
 )
 from environment import Environment
+import random as python_random
 
 
 class ReturnSignal(Exception):
@@ -50,6 +62,16 @@ class BreakSignal(Exception):
 
 class ContinueSignal(Exception):
     """Internal signal to skip the current loop iteration."""
+
+
+class OrcaThrownSignal(Exception):
+    """Internal signal for explicit ORCA throw."""
+
+    def __init__(self, value, line, column):
+        super().__init__()
+        self.value = value
+        self.line = line
+        self.column = column
 
 
 class ORCAFunction:
@@ -70,6 +92,66 @@ class ORCAFunction:
     @property
     def body(self):
         return self.declaration.body
+
+
+class ORCAModule:
+    """Represents an imported ORCA module."""
+
+    def __init__(self, name, environment):
+        self.name = name
+        self.environment = environment
+
+
+class ORCAClass:
+    def __init__(self, name, declaration, closure, parent=None):
+        self.name = name
+        self.declaration = declaration
+        self.closure = closure
+        self.parent = parent
+
+        self.methods = {
+            stmt.name: stmt
+            for stmt in declaration.body
+            if isinstance(stmt, FunctionDefNode)
+        }
+
+    def get_method(self, name):
+        method = self.methods.get(name)
+
+        if method is not None:
+            return method
+
+        if self.parent is not None:
+            return self.parent.get_method(name)
+
+        return None
+
+    def get_method_owner(self, name):
+        if name in self.methods:
+            return self
+
+        if self.parent is not None:
+            return self.parent.get_method_owner(name)
+
+        return None
+
+    def __repr__(self):
+        return f"<class {self.name}>"
+
+
+class ORCAInstance:
+    def __init__(self, orca_class):
+        self.orca_class = orca_class
+        self.fields = {}
+
+    def __repr__(self):
+        return f"<{self.orca_class.name} instance>"
+
+
+class ORCAParent:
+    def __init__(self, instance, parent_class):
+        self.instance = instance
+        self.parent_class = parent_class
 
 
 class ORCADictionary:
@@ -124,6 +206,8 @@ class Interpreter:
         self.environment = self.global_environment
         self.output_log = []
         self.functions = {}
+        self.module_cache = {}
+        self.loading_modules = set()
         self.loop_depth = 0
         self.function_depth = 0
         self.call_depth = 0
@@ -136,9 +220,205 @@ class Interpreter:
 
         raise error_class(message, line, column)
 
+    def resolve_file_path(self, filename, node):
+        if not isinstance(filename, str):
+            self.raise_error(
+                OrcaTypeError,
+                "File path must be a string",
+                node
+            )
+
+        try:
+            root = Path.cwd().resolve()
+            path = (root / filename).resolve()
+
+            if not path.is_relative_to(root):
+                self.raise_error(
+                    OrcaRuntimeError,
+                    "File access outside the working directory is not allowed",
+                    node
+                )
+
+            return path
+
+        except (OSError, ValueError):
+            self.raise_error(
+                OrcaRuntimeError,
+                "Invalid file path",
+                node
+            )
+
+    def load_module(self, module_name, node):
+        if module_name in self.module_cache:
+            return self.module_cache[module_name]
+
+        if module_name in self.loading_modules:
+            self.raise_error(
+                OrcaRuntimeError,
+                f"Circular import detected for module '{module_name}'",
+                node
+            )
+
+        path = self.resolve_file_path(f"{module_name}.orca", node)
+
+        if not path.exists() or not path.is_file():
+            self.raise_error(
+                OrcaRuntimeError,
+                f"Module '{module_name}' does not exist",
+                node
+            )
+
+        try:
+            source = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            self.raise_error(
+                OrcaRuntimeError,
+                f"Unable to read module '{module_name}'",
+                node
+            )
+
+        statements = Parser(Lexer(source).tokenize()).parse()
+
+        module_environment = Environment(scope_type="global")
+        previous_environment = self.environment
+        previous_loop_depth = self.loop_depth
+        previous_function_depth = self.function_depth
+
+        self.loading_modules.add(module_name)
+        self.environment = module_environment
+        self.loop_depth = 0
+        self.function_depth = 0
+
+        try:
+            self.execute_block(statements, create_scope=False)
+        finally:
+            self.environment = previous_environment
+            self.loop_depth = previous_loop_depth
+            self.function_depth = previous_function_depth
+            self.loading_modules.discard(module_name)
+
+        module = ORCAModule(module_name, module_environment)
+        self.module_cache[module_name] = module
+        return module
+
+    def call_function(self, function, arguments, keyword_arguments, node, display_name, this_instance=None, parent_class=None):
+        parameters = function.parameters
+
+        # Validate positional argument count
+        if len(arguments) > len(parameters):
+            self.raise_error(
+                OrcaTypeError,
+                f"Function '{display_name}' expects at most {len(parameters)} "
+                f"positional arguments, got {len(arguments)}",
+                node
+            )
+
+        # Evaluate positional arguments in caller environment
+        provided_values = {}
+
+        for index, argument in enumerate(arguments):
+            param = parameters[index]
+            provided_values[param] = self.evaluate(argument)
+
+        # Handle keyword arguments
+        keyword_items = (
+            keyword_arguments.items()
+            if isinstance(keyword_arguments, dict)
+            else keyword_arguments
+        )
+
+        for keyword, argument in keyword_items:
+            if keyword not in parameters:
+                self.raise_error(
+                    OrcaTypeError,
+                    f"Function '{display_name}' got an unexpected "
+                    f"keyword argument '{keyword}'",
+                    node
+                )
+
+            if keyword in provided_values:
+                self.raise_error(
+                    OrcaTypeError,
+                    f"Multiple values for argument '{keyword}'",
+                    node
+                )
+
+            provided_values[keyword] = self.evaluate(argument)
+
+        # Check required arguments
+        for param in parameters:
+            if (
+                param not in provided_values
+                and param not in function.default_values
+            ):
+                self.raise_error(
+                    OrcaTypeError,
+                    f"Function '{display_name}' missing required "
+                    f"argument '{param}'",
+                    node
+                )
+
+        if self.call_depth >= self.max_call_depth:
+            self.raise_error(
+                OrcaRuntimeError,
+                f"Maximum function call depth ({self.max_call_depth}) exceeded",
+                node
+            )
+
+        local_environment = Environment(
+            parent=function.closure,
+            scope_type="function"
+        )
+
+        if this_instance is not None:
+            local_environment.define("this", this_instance)
+
+        if parent_class is not None:
+            local_environment.define("parent", ORCAParent(this_instance, parent_class))
+
+        prev_env = self.environment
+        prev_depth = self.loop_depth
+        prev_function_depth = self.function_depth
+
+        self.call_depth += 1
+        self.environment = local_environment
+        self.loop_depth = 0
+        self.function_depth += 1
+
+        try:
+            for param in parameters:
+                if param in provided_values:
+                    value = provided_values[param]
+                else:
+                    # Default values evaluate in function scope
+                    value = self.evaluate(function.default_values[param])
+
+                local_environment.define(param, value)
+
+            self.execute_block(function.body, create_scope=False)
+
+        except ReturnSignal as signal:
+            return signal.value
+
+        finally:
+            self.environment = prev_env
+            self.loop_depth = prev_depth
+            self.function_depth = prev_function_depth
+            self.call_depth -= 1
+
+        return None
+
     def execute_program(self, statements: list):
-        for statement in statements:
-            self.execute_statement(statement)
+        try:
+            for statement in statements:
+                self.execute_statement(statement)
+
+        except OrcaThrownSignal as signal:
+            raise OrcaRuntimeError(
+                f"Uncaught throw: {self.format_value(signal.value)}",
+                signal.line,
+                signal.column
+            ) from None
 
     def execute_block(self, statements: list, create_scope=True):
         previous_environment = self.environment
@@ -151,6 +431,25 @@ class Interpreter:
         try:
             for statement in statements:
                 self.execute_statement(statement)
+        finally:
+            self.environment = previous_environment
+
+    def execute_catch_block(self, node, error_value):
+        previous_environment = self.environment
+
+        catch_environment = Environment(
+            parent=previous_environment,
+            scope_type="block"
+        )
+
+        catch_environment.define(node.catch_name, error_value)
+        self.environment = catch_environment
+
+        try:
+            self.execute_block(
+                node.catch_body,
+                create_scope=False
+            )
         finally:
             self.environment = previous_environment
 
@@ -172,7 +471,7 @@ class Interpreter:
                         node
                     )
 
-                if index < 0 or index >= len(collection):
+                if index < -len(collection) or index >= len(collection):
                     self.raise_error(
                         OrcaRuntimeError,
                         f"List index {index} is out of range",
@@ -192,11 +491,71 @@ class Interpreter:
                     node
                 )
 
+        elif isinstance(node, InstancePropertyAssignNode):
+            try:
+                instance = self.environment.get(node.object_name)
+            except KeyError:
+                self.raise_error(
+                    OrcaNameError,
+                    f"Undefined variable '{node.object_name}'",
+                    node
+                )
+
+            if not isinstance(instance, ORCAInstance):
+                self.raise_error(
+                    OrcaTypeError,
+                    f"Cannot assign property on {type(instance).__name__}",
+                    node
+                )
+
+            value = self.evaluate(node.value)
+            instance.fields[node.property_name] = value
+
         elif isinstance(node, DisplayNode):
             value = self.evaluate(node.expr)
             formatted = self.format_value(value)
             self.output_log.append(formatted)
             print(formatted)
+
+        elif isinstance(node, ThrowNode):
+            value = self.evaluate(node.value_expr)
+
+            raise OrcaThrownSignal(
+                value,
+                node.line,
+                node.column
+            )
+
+        elif isinstance(node, TryNode):
+            try:
+                should_catch = False
+                error_to_catch = None
+
+                try:
+                    self.execute_block(node.try_body)
+
+                except OrcaThrownSignal as signal:
+                    if node.catch_body is None:
+                        raise
+                    error_to_catch = signal.value
+                    should_catch = True
+
+                except (
+                    OrcaNameError,
+                    OrcaTypeError,
+                    OrcaRuntimeError
+                ) as error:
+                    if node.catch_body is None:
+                        raise
+                    error_to_catch = str(error)
+                    should_catch = True
+
+                if should_catch:
+                    self.execute_catch_block(node, error_to_catch)
+
+            finally:
+                if node.finally_body is not None:
+                    self.execute_block(node.finally_body)
 
         elif isinstance(node, (FunctionCallNode, MethodCallNode)):
             self.evaluate(node)
@@ -315,7 +674,7 @@ class Interpreter:
             function = ORCAFunction(node, self.environment)
             self.environment.define(node.name, function)
 
-        elif isinstance(node, NonlocalNode):
+        elif isinstance(node, OuterNode):
             current = self.environment
 
             # Find the containing function environment.
@@ -325,7 +684,7 @@ class Interpreter:
             if current is None:
                 self.raise_error(
                     OrcaRuntimeError,
-                    "'nonlocal' can only be used inside a function",
+                    "'outer' can only be used inside a function",
                     node
                 )
 
@@ -344,11 +703,11 @@ class Interpreter:
                 if not found:
                     self.raise_error(
                         OrcaRuntimeError,
-                        f"No binding for nonlocal '{name}' found",
+                        f"No binding for outer '{name}' found",
                         node
                     )
 
-                current.declare_nonlocal(name)
+                current.declare_outer(name)
 
         elif isinstance(node, ReturnNode):
             if self.function_depth == 0:
@@ -377,6 +736,39 @@ class Interpreter:
                     node
                 )
             raise ContinueSignal()
+
+        elif isinstance(node, ImportNode):
+            module = self.load_module(node.module_name, node)
+            self.environment.define(node.module_name, module)
+
+        elif isinstance(node, ClassNode):
+            parent_class = None
+
+            if node.parent_name is not None:
+                try:
+                    parent_class = self.environment.get(node.parent_name)
+                except KeyError:
+                    self.raise_error(
+                        OrcaNameError,
+                        f"Parent class '{node.parent_name}' is not defined",
+                        node
+                    )
+
+                if not isinstance(parent_class, ORCAClass):
+                    self.raise_error(
+                        OrcaTypeError,
+                        f"'{node.parent_name}' is not a class",
+                        node
+                    )
+
+            orca_class = ORCAClass(
+                node.name,
+                node,
+                self.environment,
+                parent=parent_class
+            )
+
+            self.environment.define(node.name, orca_class)
 
         else:
             self.raise_error(
@@ -452,6 +844,45 @@ class Interpreter:
             )
 
     def evaluate(self, node):
+        if isinstance(node, ThisNode):
+            try:
+                return self.environment.get("this")
+            except KeyError:
+                self.raise_error(
+                    OrcaRuntimeError,
+                    "'this' can only be used inside an instance method",
+                    node
+                )
+
+        if isinstance(node, ParentNode):
+            try:
+                return self.environment.get("parent")
+            except KeyError:
+                self.raise_error(
+                    OrcaRuntimeError,
+                    "'parent' can only be used inside an instance method",
+                    node
+                )
+
+        if isinstance(node, InstancePropertyAccessNode):
+            instance = self.evaluate(node.collection)
+
+            if not isinstance(instance, ORCAInstance):
+                self.raise_error(
+                    OrcaTypeError,
+                    f"Property access is not supported on {type(instance).__name__}",
+                    node
+                )
+
+            if node.property_name not in instance.fields:
+                self.raise_error(
+                    OrcaNameError,
+                    f"Instance of '{instance.orca_class.name}' has no property '{node.property_name}'",
+                    node
+                )
+
+            return instance.fields[node.property_name]
+
         if isinstance(node, NumberNode):
             return node.value
 
@@ -508,7 +939,7 @@ class Interpreter:
                     node
                 )
 
-            if index < 0 or index >= len(collection):
+            if index < -len(collection) or index >= len(collection):
                 self.raise_error(
                     OrcaRuntimeError,
                     "Index out of range",
@@ -542,7 +973,7 @@ class Interpreter:
 
             if start < 0 or end < 0:
                 self.raise_error(
-                    OrcaRuntimeError,
+                    OrcaTypeError,
                     "Slice indexes cannot be negative",
                     node
                 )
@@ -803,7 +1234,7 @@ class Interpreter:
                             node
                         )
 
-                    if idx < 0 or idx >= len(collection):
+                    if idx < -len(collection) or idx >= len(collection):
                         self.raise_error(
                             OrcaRuntimeError,
                             "pop() index out of range",
@@ -917,6 +1348,87 @@ class Interpreter:
                         node
                     )
 
+            # Module functions
+            elif isinstance(collection, ORCAModule):
+                try:
+                    member = collection.environment.get(method)
+                except KeyError:
+                    self.raise_error(
+                        OrcaNameError,
+                        f"Module '{collection.name}' has no member '{method}'",
+                        node
+                    )
+
+                if not isinstance(member, ORCAFunction):
+                    self.raise_error(
+                        OrcaTypeError,
+                        f"'{collection.name}.{method}' is not a function",
+                        node
+                    )
+
+                return self.call_function(
+                    member,
+                    args,
+                    {},
+                    node,
+                    f"{collection.name}.{method}"
+                )
+
+            # Instance methods
+            elif isinstance(collection, ORCAInstance):
+                owner = collection.orca_class.get_method_owner(method)
+
+                if owner is None:
+                    self.raise_error(
+                        OrcaNameError,
+                        f"Class '{collection.orca_class.name}' has no method '{method}'",
+                        node
+                    )
+
+                method_node = owner.methods[method]
+
+                method_function = ORCAFunction(
+                    method_node,
+                    owner.closure
+                )
+
+                return self.call_function(
+                    method_function,
+                    args,
+                    {},
+                    node,
+                    f"{owner.name}.{method}",
+                    this_instance=collection,
+                    parent_class=owner.parent
+                )
+
+            elif isinstance(collection, ORCAParent):
+                owner = collection.parent_class.get_method_owner(method)
+
+                if owner is None:
+                    self.raise_error(
+                        OrcaNameError,
+                        f"Parent class has no method '{method}'",
+                        node
+                    )
+
+                method_node = owner.methods[method]
+
+                method_function = ORCAFunction(
+                    method_node,
+                    owner.closure
+                )
+
+                return self.call_function(
+                    method_function,
+                    args,
+                    {},
+                    node,
+                    f"{owner.name}.{method}",
+                    this_instance=collection.instance,
+                    parent_class=owner.parent
+                )
+
             else:
                 self.raise_error(
                     OrcaTypeError,
@@ -965,7 +1477,12 @@ class Interpreter:
             )
 
         if isinstance(node, FunctionCallNode):
-            builtin_names = ("input", "int", "float", "str", "type", "length")
+            builtin_names = (
+                "input", "int", "float", "str", "type", "length", "delete",
+                "read", "write", "append", "replace", "rename", "exists", "copy",
+                "create_dir", "list_dir", "remove_dir",
+                "random"
+            )
 
             if node.keyword_arguments and node.name in builtin_names:
                 self.raise_error(
@@ -973,6 +1490,515 @@ class Interpreter:
                     f"Built-in function '{node.name}' does not support keyword arguments",
                     node
                 )
+
+            # Built-in function: read()
+            if node.name == "read":
+                if len(node.arguments) != 1:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "read() requires exactly 1 argument",
+                        node
+                    )
+
+                filename = self.evaluate(node.arguments[0])
+                path = self.resolve_file_path(filename, node)
+
+                try:
+                    return path.read_text(encoding="utf-8")
+
+                except FileNotFoundError:
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"File '{filename}' does not exist",
+                        node
+                    )
+
+                except (OSError, UnicodeError):
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to read file '{filename}'",
+                        node
+                    )
+
+            # Built-in function: write()
+            if node.name == "write":
+                if len(node.arguments) != 2:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "write() requires exactly 2 arguments",
+                        node
+                    )
+
+                filename = self.evaluate(node.arguments[0])
+                content = self.evaluate(node.arguments[1])
+
+                if not isinstance(content, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "write() content must be a string",
+                        node
+                    )
+
+                path = self.resolve_file_path(filename, node)
+
+                try:
+                    path.write_text(content, encoding="utf-8")
+                    return None
+
+                except (OSError, UnicodeError):
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to write file '{filename}'",
+                        node
+                    )
+
+            # Built-in function: append()
+            if node.name == "append":
+                if len(node.arguments) != 2:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "append() requires exactly 2 arguments",
+                        node
+                    )
+
+                filename = self.evaluate(node.arguments[0])
+                content = self.evaluate(node.arguments[1])
+
+                if not isinstance(content, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "append() content must be a string",
+                        node
+                    )
+
+                path = self.resolve_file_path(filename, node)
+
+                try:
+                    with path.open("a", encoding="utf-8") as file:
+                        file.write(content)
+
+                    return None
+
+                except (OSError, UnicodeError):
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to append to file '{filename}'",
+                        node
+                    )
+
+            # Built-in function: replace(path, old_text, new_text)
+            if node.name == "replace":
+                if len(node.arguments) != 3:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "replace() requires exactly 3 arguments",
+                        node
+                    )
+
+                filename = self.evaluate(node.arguments[0])
+                old_text = self.evaluate(node.arguments[1])
+                new_text = self.evaluate(node.arguments[2])
+
+                if not isinstance(filename, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "File path must be a string",
+                        node
+                    )
+
+                if not isinstance(old_text, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "replace() old_text must be a string",
+                        node
+                    )
+
+                if not isinstance(new_text, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "replace() new_text must be a string",
+                        node
+                    )
+
+                path = self.resolve_file_path(filename, node)
+
+                if not path.exists():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"File '{filename}' does not exist",
+                        node
+                    )
+
+                try:
+                    content = path.read_text(encoding="utf-8")
+                    updated_content = content.replace(old_text, new_text)
+                    path.write_text(updated_content, encoding="utf-8")
+
+                except (OSError, UnicodeError):
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to replace content in file '{filename}'",
+                        node
+                    )
+
+                return None
+
+            # Built-in function: rename(old_path, new_path)
+            if node.name == "rename":
+                if len(node.arguments) != 2:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "rename() requires exactly 2 arguments",
+                        node
+                    )
+
+                old_name = self.evaluate(node.arguments[0])
+                new_name = self.evaluate(node.arguments[1])
+
+                if not isinstance(old_name, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "rename() old path must be a string",
+                        node
+                    )
+
+                if not isinstance(new_name, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "rename() new path must be a string",
+                        node
+                    )
+
+                old_path = self.resolve_file_path(old_name, node)
+                new_path = self.resolve_file_path(new_name, node)
+
+                if not old_path.exists():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"File '{old_name}' does not exist",
+                        node
+                    )
+
+                if not old_path.is_file():
+                    self.raise_error(
+                        OrcaTypeError,
+                        f"'{old_name}' is not a file",
+                        node
+                    )
+
+                if new_path.exists():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Destination '{new_name}' already exists",
+                        node
+                    )
+
+                try:
+                    old_path.rename(new_path)
+                    return None
+
+                except OSError:
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to rename '{old_name}'",
+                        node
+                    )
+
+            # Built-in function: delete(path)
+            if node.name == "delete":
+                if len(node.arguments) != 1:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "delete() requires exactly 1 argument",
+                        node
+                    )
+
+                filename = self.evaluate(node.arguments[0])
+
+                if not isinstance(filename, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "delete() path must be a string",
+                        node
+                    )
+
+                path = self.resolve_file_path(filename, node)
+
+                if not path.exists():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"File '{filename}' does not exist",
+                        node
+                    )
+
+                if not path.is_file():
+                    self.raise_error(
+                        OrcaTypeError,
+                        f"'{filename}' is not a file",
+                        node
+                    )
+
+                try:
+                    path.unlink()
+                    return None
+
+                except OSError:
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to delete '{filename}'",
+                        node
+                    )
+
+            # Built-in function: exists(path)
+            if node.name == "exists":
+                if len(node.arguments) != 1:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "exists() requires exactly 1 argument",
+                        node
+                    )
+
+                filename = self.evaluate(node.arguments[0])
+
+                if not isinstance(filename, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "exists() path must be a string",
+                        node
+                    )
+
+                path = self.resolve_file_path(filename, node)
+
+                return path.exists()
+
+            # Built-in function: copy(source, destination)
+            if node.name == "copy":
+                if len(node.arguments) != 2:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "copy() requires exactly 2 arguments",
+                        node
+                    )
+
+                source_name = self.evaluate(node.arguments[0])
+                destination_name = self.evaluate(node.arguments[1])
+
+                if not isinstance(source_name, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "copy() source path must be a string",
+                        node
+                    )
+
+                if not isinstance(destination_name, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "copy() destination path must be a string",
+                        node
+                    )
+
+                source_path = self.resolve_file_path(source_name, node)
+                destination_path = self.resolve_file_path(destination_name, node)
+
+                if not source_path.exists():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Source file '{source_name}' does not exist",
+                        node
+                    )
+
+                if not source_path.is_file():
+                    self.raise_error(
+                        OrcaTypeError,
+                        f"'{source_name}' is not a file",
+                        node
+                    )
+
+                if destination_path.exists():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Destination '{destination_name}' already exists",
+                        node
+                    )
+
+                try:
+                    import shutil
+                    shutil.copy2(source_path, destination_path)
+                    return None
+
+                except OSError:
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to copy '{source_name}'",
+                        node
+                    )
+
+            # Built-in function: create_dir(path)
+            if node.name == "create_dir":
+                if len(node.arguments) != 1:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "create_dir() requires exactly 1 argument",
+                        node
+                    )
+
+                dirname = self.evaluate(node.arguments[0])
+
+                if not isinstance(dirname, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "create_dir() path must be a string",
+                        node
+                    )
+
+                path = self.resolve_file_path(dirname, node)
+
+                if path.exists():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Path '{dirname}' already exists",
+                        node
+                    )
+
+                try:
+                    path.mkdir(parents=True, exist_ok=False)
+                    return None
+
+                except OSError:
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to create directory '{dirname}'",
+                        node
+                    )
+
+            # Built-in function: list_dir(path)
+            if node.name == "list_dir":
+                if len(node.arguments) != 1:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "list_dir() requires exactly 1 argument",
+                        node
+                    )
+
+                dirname = self.evaluate(node.arguments[0])
+
+                if not isinstance(dirname, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "list_dir() path must be a string",
+                        node
+                    )
+
+                path = self.resolve_file_path(dirname, node)
+
+                if not path.exists():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Directory '{dirname}' does not exist",
+                        node
+                    )
+
+                if not path.is_dir():
+                    self.raise_error(
+                        OrcaTypeError,
+                        f"'{dirname}' is not a directory",
+                        node
+                    )
+
+                try:
+                    return sorted(item.name for item in path.iterdir())
+
+                except OSError:
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to list directory '{dirname}'",
+                        node
+                    )
+
+            # Built-in function: remove_dir(path)
+            if node.name == "remove_dir":
+                if len(node.arguments) != 1:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "remove_dir() requires exactly 1 argument",
+                        node
+                    )
+
+                dirname = self.evaluate(node.arguments[0])
+
+                if not isinstance(dirname, str):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "remove_dir() path must be a string",
+                        node
+                    )
+
+                path = self.resolve_file_path(dirname, node)
+
+                if not path.exists():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Directory '{dirname}' does not exist",
+                        node
+                    )
+
+                if not path.is_dir():
+                    self.raise_error(
+                        OrcaTypeError,
+                        f"'{dirname}' is not a directory",
+                        node
+                    )
+
+                if path == Path.cwd().resolve():
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        "Cannot remove the ORCA working directory",
+                        node
+                    )
+
+                try:
+                    path.rmdir()
+                    return None
+
+                except OSError:
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        f"Unable to remove directory '{dirname}'. It may not be empty",
+                        node
+                    )
+
+            # Built-in function: random(min, max)
+            if node.name == "random":
+                if len(node.arguments) != 2:
+                    self.raise_error(
+                        OrcaTypeError,
+                        "random() requires exactly 2 arguments",
+                        node
+                    )
+
+                minimum = self.evaluate(node.arguments[0])
+                maximum = self.evaluate(node.arguments[1])
+
+                if (
+                    not isinstance(minimum, int)
+                    or isinstance(minimum, bool)
+                    or not isinstance(maximum, int)
+                    or isinstance(maximum, bool)
+                ):
+                    self.raise_error(
+                        OrcaTypeError,
+                        "random() arguments must be integers",
+                        node
+                    )
+
+                if minimum > maximum:
+                    self.raise_error(
+                        OrcaRuntimeError,
+                        "Minimum cannot be greater than maximum",
+                        node
+                    )
+
+                return python_random.randint(minimum, maximum)
 
             # Built-in function: input()
             if node.name == "input":
@@ -1130,6 +2156,10 @@ class Interpreter:
                     return "list"
                 elif isinstance(value, ORCADictionary):
                     return "dictionary"
+                elif isinstance(value, ORCAInstance):
+                    return "instance"
+                elif isinstance(value, ORCAClass):
+                    return "class"
 
                 self.raise_error(
                     OrcaTypeError,
@@ -1157,7 +2187,7 @@ class Interpreter:
 
                 return len(value)
 
-            # User-defined functions
+            # User-defined functions and classes
             try:
                 function = self.environment.get(node.name)
             except KeyError:
@@ -1167,6 +2197,39 @@ class Interpreter:
                     node
                 )
 
+            if isinstance(function, ORCAClass):
+                instance = ORCAInstance(function)
+
+                owner = function.get_method_owner("init")
+
+                if owner is None:
+                    if node.arguments or node.keyword_arguments:
+                        self.raise_error(
+                            OrcaTypeError,
+                            f"Class '{node.name}' does not accept arguments",
+                            node
+                        )
+                    return instance
+
+                init_method = owner.methods["init"]
+
+                init_function = ORCAFunction(
+                    init_method,
+                    owner.closure
+                )
+
+                self.call_function(
+                    init_function,
+                    node.arguments,
+                    node.keyword_arguments,
+                    node,
+                    f"{owner.name}.init",
+                    this_instance=instance,
+                    parent_class=owner.parent
+                )
+
+                return instance
+
             if not isinstance(function, ORCAFunction):
                 self.raise_error(
                     OrcaTypeError,
@@ -1174,110 +2237,13 @@ class Interpreter:
                     node
                 )
 
-            parameters = function.parameters
-
-            # Validate positional argument count
-            if len(node.arguments) > len(parameters):
-                self.raise_error(
-                    OrcaTypeError,
-                    f"Function '{node.name}' expects at most {len(parameters)} "
-                    f"positional arguments, got {len(node.arguments)}",
-                    node
-                )
-
-            # Evaluate positional arguments in caller environment
-            provided_values = {}
-
-            for index, argument in enumerate(node.arguments):
-                param = parameters[index]
-                provided_values[param] = self.evaluate(argument)
-
-            # Handle keyword arguments
-            keyword_items = (
-                node.keyword_arguments.items()
-                if isinstance(node.keyword_arguments, dict)
-                else node.keyword_arguments
+            return self.call_function(
+                function,
+                node.arguments,
+                node.keyword_arguments,
+                node,
+                node.name,
             )
-
-            for keyword, argument in keyword_items:
-                if keyword not in parameters:
-                    self.raise_error(
-                        OrcaTypeError,
-                        f"Function '{node.name}' got an unexpected "
-                        f"keyword argument '{keyword}'",
-                        node
-                    )
-
-                if keyword in provided_values:
-                    self.raise_error(
-                        OrcaTypeError,
-                        f"Multiple values for argument '{keyword}'",
-                        node
-                    )
-
-                provided_values[keyword] = self.evaluate(argument)
-
-            # Check required arguments
-            for param in parameters:
-                if (
-                    param not in provided_values
-                    and param not in function.default_values
-                ):
-                    self.raise_error(
-                        OrcaTypeError,
-                        f"Function '{node.name}' missing required "
-                        f"argument '{param}'",
-                        node
-                    )
-
-            if self.call_depth >= self.max_call_depth:
-                self.raise_error(
-                    OrcaRuntimeError,
-                    f"Maximum function call depth ({self.max_call_depth}) exceeded",
-                    node
-                )
-
-            local_environment = Environment(
-                parent=function.closure,
-                scope_type="function"
-            )
-
-            prev_env = self.environment
-            prev_depth = self.loop_depth
-            prev_function_depth = self.function_depth
-
-            self.call_depth += 1
-            self.environment = local_environment
-            self.loop_depth = 0
-            self.function_depth += 1
-
-            try:
-                for param in parameters:
-                    if param in provided_values:
-                        value = provided_values[param]
-                    else:
-                        # Default values evaluate in function scope
-                        value = self.evaluate(
-                            function.default_values[param]
-                        )
-
-                    local_environment.define(param, value)
-
-                self.execute_block(
-                    function.body,
-                    create_scope=False
-                )
-
-            except ReturnSignal as signal:
-                return signal.value
-
-            finally:
-                self.environment = prev_env
-                self.loop_depth = prev_depth
-                self.function_depth = prev_function_depth
-                self.call_depth -= 1
-
-            return None
 
         if isinstance(node, BinOpNode):
             op = node.op
@@ -1420,3 +2386,4 @@ class Interpreter:
             f"Unknown expression node '{node}'",
             node
         )
+

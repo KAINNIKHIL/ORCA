@@ -15,11 +15,15 @@ class TokenType:
     # Keywords
     DISPLAY = "DISPLAY"
     IF = "IF"
-    ELIF = "ELIF"
+    ORIF = "ORIF"
     ELSE = "ELSE"
     FN = "FN"
     RETURN = "RETURN"
-    NONLOCAL = "NONLOCAL"
+    OUTER = "OUTER"
+    TRY = "TRY"
+    CATCH = "CATCH"
+    THROW = "THROW"
+    FINALLY = "FINALLY"
     REPEAT = "REPEAT"
     WHILE = "WHILE"
     EACH = "EACH"
@@ -29,6 +33,11 @@ class TokenType:
     AND = "AND"
     OR = "OR"
     NOT = "NOT"
+    IMPORT = "IMPORT"
+    CLASS = "CLASS"
+    THIS = "THIS"
+    EXTENDS = "EXTENDS"
+    PARENT = "PARENT"
 
     # Arithmetic and comparison operators
     EQUALS = "EQUALS"
@@ -43,6 +52,13 @@ class TokenType:
     LT_EQ = "LT_EQ"
     GT_EQ = "GT_EQ"
     MOD = "MOD"
+    PLUS_EQ = "PLUS_EQ"
+    MINUS_EQ = "MINUS_EQ"
+    MUL_EQ = "MUL_EQ"
+    DIV_EQ = "DIV_EQ"
+    MOD_EQ = "MOD_EQ"
+    INCREMENT = "INCREMENT"
+    DECREMENT = "DECREMENT"
 
     # Delimiters and range operator
     DOT_DOT = "DOT_DOT"
@@ -61,11 +77,15 @@ class TokenType:
 KEYWORDS = {
     "display": TokenType.DISPLAY,
     "if": TokenType.IF,
-    "elif": TokenType.ELIF,
+    "orif": TokenType.ORIF,
     "else": TokenType.ELSE,
     "fn": TokenType.FN,
     "return": TokenType.RETURN,
-    "nonlocal": TokenType.NONLOCAL,
+    "outer": TokenType.OUTER,
+    "try": TokenType.TRY,
+    "catch": TokenType.CATCH,
+    "throw": TokenType.THROW,
+    "finally": TokenType.FINALLY,
     "repeat": TokenType.REPEAT,
     "while": TokenType.WHILE,
     "each": TokenType.EACH,
@@ -78,6 +98,26 @@ KEYWORDS = {
     "or": TokenType.OR,
     "not": TokenType.NOT,
     "null": TokenType.NULL,
+    "import": TokenType.IMPORT,
+    "class": TokenType.CLASS,
+    "this": TokenType.THIS,
+    "extends": TokenType.EXTENDS,
+    "parent": TokenType.PARENT,
+}
+
+two_char_tokens = {
+    "==": TokenType.EQ_EQ,
+    "!=": TokenType.NOT_EQ,
+    "<=": TokenType.LT_EQ,
+    ">=": TokenType.GT_EQ,
+    "..": TokenType.DOT_DOT,
+    "+=": TokenType.PLUS_EQ,
+    "-=": TokenType.MINUS_EQ,
+    "*=": TokenType.MUL_EQ,
+    "/=": TokenType.DIV_EQ,
+    "%=": TokenType.MOD_EQ,
+    "++": TokenType.INCREMENT,
+    "--": TokenType.DECREMENT,
 }
 
 
@@ -288,14 +328,6 @@ class Lexer:
     def tokenize(self):
         tokens = []
 
-        two_char_tokens = {
-            "==": TokenType.EQ_EQ,
-            "!=": TokenType.NOT_EQ,
-            "<=": TokenType.LT_EQ,
-            ">=": TokenType.GT_EQ,
-            "..": TokenType.DOT_DOT,
-        }
-
         single_char_tokens = {
             "=": TokenType.EQUALS,
             "+": TokenType.PLUS,
@@ -390,13 +422,33 @@ def run_lexer_tests():
     loc_tokens = Lexer("display(x)").tokenize()
     assert [t.column for t in loc_tokens[:-1]] == [1, 8, 9, 10]
 
+    # Compound assignment operators
+    compound_tokens = Lexer("x += 1 -= 2 *= 3 /= 4 %= 5").tokenize()
+    assert [t.type for t in compound_tokens] == [
+        TokenType.IDENTIFIER,
+        TokenType.PLUS_EQ, TokenType.NUMBER,
+        TokenType.MINUS_EQ, TokenType.NUMBER,
+        TokenType.MUL_EQ, TokenType.NUMBER,
+        TokenType.DIV_EQ, TokenType.NUMBER,
+        TokenType.MOD_EQ, TokenType.NUMBER,
+        TokenType.EOF,
+    ]
+
     # Keywords & literals
-    assert [t.type for t in Lexer("nonlocal count, total").tokenize()] == [
-        TokenType.NONLOCAL, TokenType.IDENTIFIER, TokenType.COMMA,
+    assert [t.type for t in Lexer("outer count, total").tokenize()] == [
+        TokenType.OUTER, TokenType.IDENTIFIER, TokenType.COMMA,
         TokenType.IDENTIFIER, TokenType.EOF,
     ]
     assert Lexer("null").tokenize()[0].value is None
     assert [t.value for t in Lexer("10.5 1..5").tokenize()[:-1]] == [10.5, 1, "..", 5]
+
+    # OOP keywords
+    oop_tokens = Lexer("class Dog extends Animal { this parent }").tokenize()
+    assert [t.type for t in oop_tokens] == [
+        TokenType.CLASS, TokenType.IDENTIFIER, TokenType.EXTENDS,
+        TokenType.IDENTIFIER, TokenType.LBRACE, TokenType.THIS,
+        TokenType.PARENT, TokenType.RBRACE, TokenType.EOF,
+    ]
 
     # String escapes
     escapes = Lexer('"a\\nb" "x\\ty" "hi \\"z\\"" "c:\\\\d"').tokenize()
@@ -410,6 +462,20 @@ def run_lexer_tests():
             assert err.line is not None and err.column is not None
         else:
             raise AssertionError(f"Expected OrcaSyntaxError for {bad!r}")
+
+    # Exception handling keywords
+    exception_tokens = Lexer("try catch throw").tokenize()
+    assert [t.type for t in exception_tokens] == [
+        TokenType.TRY,
+        TokenType.CATCH,
+        TokenType.THROW,
+        TokenType.EOF,
+    ]
+
+    tokens = Lexer("import maths").tokenize()
+    assert tokens[0].type == TokenType.IMPORT
+    assert tokens[1].type == TokenType.IDENTIFIER
+    assert tokens[1].value == "maths"
 
     print("All lexer tests passed!")
 

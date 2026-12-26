@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import os
 from pathlib import Path
 
 
@@ -10,17 +11,24 @@ TEST_FILES = [
     "parser.py",
     "interpreter.py",
     "test_errors.py",
+    "test_file_handling.py",
 ]
 
 
 def run_test_file(filename):
     print(f"\nRunning {filename}...")
 
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+
     result = subprocess.run(
         [sys.executable, filename],
         cwd=ORCA_DIR,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
         timeout=60,
     )
 
@@ -36,7 +44,6 @@ def run_test_file(filename):
 
     print(f"FAILED: {filename}")
     return False
-
 
 def main():
     print("========== ORCA TEST RUNNER ==========")

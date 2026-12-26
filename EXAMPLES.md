@@ -1,6 +1,6 @@
-# ORCA V1 Examples
+# ORCA V2.0.0 Examples
 
-Every example below uses only verified ORCA V1 syntax and standard built-ins (`ORCA 0.1.0`). Save any snippet as a `.orca` file and run it with:
+Every example below uses only verified ORCA V2.0.0 syntax, built-in functions, and modules (`ORCA 2.0.0`). Save any snippet as a `.orca` file and run it with:
 
 ```bash
 python orca.py <filename>.orca
@@ -33,13 +33,13 @@ b = float(input("Enter second number: "))
 
 if op == "+" {
     display(a + b)
-} elif op == "-" {
+} orif op == "-" {
     display(a - b)
-} elif op == "*" {
+} orif op == "*" {
     display(a * b)
-} elif op == "/" {
+} orif op == "/" {
     display(a / b)
-} elif op == "%" {
+} orif op == "%" {
     display(a % b)
 } else {
     display("Unsupported operator: " + op)
@@ -73,7 +73,7 @@ fn factorial(n) {
     }
     result = 1
     each i in 1..n {
-        result = result * i
+        result *= i
     }
     return result
 }
@@ -121,7 +121,7 @@ Expected output:
 
 ---
 
-## 6. List Operations
+## 6. List Operations & Negative Indexing
 
 ```text
 // list_operations.orca
@@ -132,6 +132,7 @@ numbers[0] = 5
 
 display(numbers)
 display(numbers[1:4])
+display(numbers[-1])
 display(numbers.index(30))
 
 removed = numbers.pop()
@@ -147,6 +148,7 @@ Expected output:
 ```text
 [5, 15, 20, 30, 40, 50]
 [15, 20, 30]
+50
 3
 Removed: 50
 [40, 30, 20, 15, 5]
@@ -196,8 +198,8 @@ fn make_counter(start = 0) {
     count = start
 
     fn next() {
-        nonlocal count
-        count = count + 1
+        outer count
+        count++
         return count
     }
 
@@ -227,11 +229,11 @@ Expected output:
 fn calculate_grade(avg) {
     if avg >= 90 {
         return "A+"
-    } elif avg >= 80 {
+    } orif avg >= 80 {
         return "A"
-    } elif avg >= 70 {
+    } orif avg >= 70 {
         return "B"
-    } elif avg >= 60 {
+    } orif avg >= 60 {
         return "C"
     } else {
         return "D"
@@ -242,7 +244,7 @@ marks = [85, 90, 78, 92, 88]
 total = 0
 
 each m in marks {
-    total = total + m
+    total += m
 }
 
 average = total / marks.length()
@@ -263,24 +265,131 @@ Grade: A
 
 ## 10. Number Guessing Game
 
-> **Note:** ORCA V1 does not include a random-number generator built-in, so this example uses a fixed secret number (`7`) to demonstrate the loop, input conversion, and conditional logic using supported V1 features.
-
 ```text
 // guessing_game.orca
-secret = 7
+secret = random(1, 10)
 guess = 0
 attempts = 0
 
 while guess != secret {
     guess = int(input("Guess a number (1-10): "))
-    attempts = attempts + 1
+    attempts++
 
     if guess < secret {
         display("Too low!")
-    } elif guess > secret {
+    } orif guess > secret {
         display("Too high!")
     } else {
         display("Correct in " + str(attempts) + " attempts!")
     }
 }
+```
+
+---
+
+## 11. Exception Handling
+
+```text
+// error_handling.orca
+try {
+    throw "Invalid input"
+} catch err {
+    display("Caught: " + err)
+} finally {
+    display("Cleanup complete")
+}
+```
+
+Expected output:
+
+```text
+Caught: Invalid input
+Cleanup complete
+```
+
+---
+
+## 12. Modules (`maths.orca`)
+
+```text
+// modules_example.orca
+import maths
+
+display(maths.add(2, 3))
+display(maths.sqrt(16))
+display(maths.round(3.14159, 2))
+display(maths.factorial(5))
+```
+
+Expected output:
+
+```text
+5
+4.0
+3.14
+120
+```
+
+---
+
+## 13. Classes, Objects, and Inheritance
+
+```text
+// oop_example.orca
+class Animal {
+    fn init(name) {
+        this.name = name
+    }
+
+    fn speak() {
+        display(this.name + " speaks")
+    }
+}
+
+class Dog extends Animal {
+    fn init(name) {
+        parent.init(name)
+        this.treats = 0
+    }
+
+    fn speak() {
+        parent.speak()
+        this.treats++
+        display(this.name + " barks")
+    }
+}
+
+d = Dog("Rex")
+d.speak()
+d.treats += 2
+display(d.treats)
+```
+
+Expected output:
+
+```text
+Rex speaks
+Rex barks
+3
+```
+
+---
+
+## 14. File Operations
+
+```text
+// file_operations.orca
+write("demo.txt", "Hello ORCA")
+append("demo.txt", " V2!")
+replace("demo.txt", "V2", "V2.0.0")
+display(read("demo.txt"))
+display(exists("demo.txt"))
+delete("demo.txt")
+```
+
+Expected output:
+
+```text
+Hello ORCA V2.0.0
+true
 ```

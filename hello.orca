@@ -1,6 +1,3 @@
-# Testing hash comment
-// Testing slash comment
+numbers = [10, 20, 30]
 
-value = 100
-display(value) // Inline comment
-display("ORCA") # Another inline comment
+display(numbers[-4])

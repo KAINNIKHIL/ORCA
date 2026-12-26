@@ -5,6 +5,15 @@ from lexer import TokenType, Token, Lexer
 from errors import OrcaSyntaxError
 
 
+COMPOUND_OPERATORS = {
+    TokenType.PLUS_EQ: "+",
+    TokenType.MINUS_EQ: "-",
+    TokenType.MUL_EQ: "*",
+    TokenType.DIV_EQ: "/",
+    TokenType.MOD_EQ: "%",
+}
+
+
 class ASTNode:
     pass
 
@@ -108,6 +117,50 @@ class IndexAssignNode(ASTNode):
 
     def __repr__(self):
         return f"IndexAssign({self.collection}, {self.index}, {self.value})"
+
+
+class InstancePropertyAssignNode(ASTNode):
+    def __init__(self, object_name, property_name, value, line, column=1):
+        self.object_name = object_name
+        self.property_name = property_name
+        self.value = value
+        self.line = line
+        self.column = column
+
+    def __repr__(self):
+        return (
+            f"InstancePropertyAssign("
+            f"{self.object_name}.{self.property_name} = {self.value})"
+        )
+
+
+class InstancePropertyAccessNode(ASTNode):
+    def __init__(self, collection, property_name, line, column=1):
+        self.collection = collection
+        self.property_name = property_name
+        self.line = line
+        self.column = column
+
+    def __repr__(self):
+        return f"PropertyAccess({self.collection}, {self.property_name!r})"
+
+
+class ThisNode(ASTNode):
+    def __init__(self, line: int, column: int = 1):
+        self.line = line
+        self.column = column
+
+    def __repr__(self):
+        return "This"
+
+
+class ParentNode(ASTNode):
+    def __init__(self, line: int, column: int = 1):
+        self.line = line
+        self.column = column
+
+    def __repr__(self):
+        return "Parent()"
 
 
 class MethodCallNode(ASTNode):
@@ -305,14 +358,47 @@ class ReturnNode(ASTNode):
         return f"Return({self.value_expr})"
 
 
-class NonlocalNode(ASTNode):
+class OuterNode(ASTNode):
     def __init__(self, names: list, line: int, column: int = 1):
         self.names = names
         self.line = line
         self.column = column
 
     def __repr__(self):
-        return f"Nonlocal({self.names})"
+        return f"Outer({self.names})"
+
+
+class ImportNode(ASTNode):
+    def __init__(self, module_name: str, line: int, column: int = 1):
+        self.module_name = module_name
+        self.line = line
+        self.column = column
+
+    def __repr__(self):
+        return f"Import({self.module_name!r})"
+
+
+class ClassNode(ASTNode):
+    def __init__(
+        self,
+        name: str,
+        body: list,
+        line: int,
+        column: int = 1,
+        parent_name: str = None,
+    ):
+        self.name = name
+        self.parent_name = parent_name
+        self.body = body
+        self.line = line
+        self.column = column
+
+    def __repr__(self):
+        return (
+            f"Class({self.name!r}, "
+            f"parent={self.parent_name!r}, "
+            f"body={self.body})"
+        )
 
 
 class BreakNode(ASTNode):
@@ -331,6 +417,42 @@ class ContinueNode(ASTNode):
 
     def __repr__(self):
         return "Continue()"
+
+
+class TryNode(ASTNode):
+    def __init__(
+        self,
+        try_body: list,
+        catch_name: str = None,
+        catch_body: list = None,
+        finally_body: list = None,
+        line: int = None,
+        column: int = 1,
+    ):
+        self.try_body = try_body
+        self.catch_name = catch_name
+        self.catch_body = catch_body
+        self.finally_body = finally_body
+        self.line = line
+        self.column = column
+
+    def __repr__(self):
+        return (
+            f"Try(try_body={self.try_body}, "
+            f"catch_name={self.catch_name!r}, "
+            f"catch_body={self.catch_body}, "
+            f"finally_body={self.finally_body})"
+        )
+
+
+class ThrowNode(ASTNode):
+    def __init__(self, value_expr: ASTNode, line: int, column: int = 1):
+        self.value_expr = value_expr
+        self.line = line
+        self.column = column
+
+    def __repr__(self):
+        return f"Throw({self.value_expr})"
 
 
 class Parser:
@@ -389,14 +511,26 @@ class Parser:
             self.consume(TokenType.RPAREN, "Expected ')' after display expression")
             return DisplayNode(expr, display_token.line, display_token.column)
 
+        if self.current_token.type == TokenType.IMPORT:
+            return self.import_statement()
+
+        if self.current_token.type == TokenType.CLASS:
+            return self.class_definition()
+
         if self.current_token.type == TokenType.FN:
             return self.function_definition()
 
         if self.current_token.type == TokenType.RETURN:
             return self.return_statement()
 
-        if self.current_token.type == TokenType.NONLOCAL:
-            return self.nonlocal_statement()
+        if self.current_token.type == TokenType.TRY:
+            return self.try_statement()
+
+        if self.current_token.type == TokenType.THROW:
+            return self.throw_statement()
+
+        if self.current_token.type == TokenType.OUTER:
+            return self.outer_statement()
 
         if self.current_token.type == TokenType.IF:
             return self.if_statement()
@@ -418,9 +552,124 @@ class Parser:
             token = self.advance()
             return ContinueNode(token.line, token.column)
 
+        if self.current_token.type in (TokenType.THIS, TokenType.PARENT):
+            start_token = self.current_token
+            node = self.primary()
+
+            # Property assignment, compound assignment, and increment/decrement
+            if (
+                isinstance(node, InstancePropertyAccessNode)
+                and isinstance(node.collection, ThisNode)
+            ):
+                value = None
+
+                if self.current_token.type in (TokenType.INCREMENT, TokenType.DECREMENT):
+                    op_token = self.advance()
+
+                    old_value = InstancePropertyAccessNode(
+                        node.collection,
+                        node.property_name,
+                        start_token.line,
+                        start_token.column,
+                    )
+
+                    value = BinOpNode(
+                        old_value,
+                        "+" if op_token.type == TokenType.INCREMENT else "-",
+                        NumberNode(1, op_token.line, op_token.column),
+                        op_token.line,
+                        op_token.column,
+                    )
+
+                elif self.current_token.type == TokenType.EQUALS:
+                    self.advance()
+                    value = self.expression()
+
+                elif self.current_token.type in COMPOUND_OPERATORS:
+                    op_token = self.advance()
+
+                    old_value = InstancePropertyAccessNode(
+                        node.collection,
+                        node.property_name,
+                        start_token.line,
+                        start_token.column,
+                    )
+
+                    value = BinOpNode(
+                        old_value,
+                        COMPOUND_OPERATORS[op_token.type],
+                        self.expression(),
+                        op_token.line,
+                        op_token.column,
+                    )
+
+                if value is not None:
+                    return InstancePropertyAssignNode(
+                        "this",
+                        node.property_name,
+                        value,
+                        start_token.line,
+                        start_token.column,
+                    )
+
+            # Method calls: this.method() or parent.method()
+            if isinstance(node, MethodCallNode):
+                return node
+
         if self.current_token.type == TokenType.IDENTIFIER:
             identifier = self.current_token
             next_token = self.peek_next()
+
+            if next_token.type in (
+                TokenType.INCREMENT,
+                TokenType.DECREMENT,
+            ):
+                self.advance()  # identifier
+                operator_token = self.advance()
+
+                old_value = VarAccessNode(
+                    identifier.value,
+                    identifier.line,
+                    identifier.column,
+                )
+
+                expression = BinOpNode(
+                    old_value,
+                    "+" if operator_token.type == TokenType.INCREMENT else "-",
+                    NumberNode(1, operator_token.line, operator_token.column),
+                    operator_token.line,
+                    operator_token.column,
+                )
+
+                return VarAssignNode(
+                    identifier.value,
+                    expression,
+                    identifier.line,
+                    identifier.column,
+                )
+
+            if next_token.type in COMPOUND_OPERATORS:
+                self.advance()  # identifier
+                op_token = self.advance()  # compound operator
+
+                value_expr = BinOpNode(
+                    VarAccessNode(
+                        identifier.value,
+                        identifier.line,
+                        identifier.column,
+                    ),
+                    COMPOUND_OPERATORS[op_token.type],
+                    self.expression(),
+                    op_token.line,
+                    op_token.column,
+                )
+
+                return VarAssignNode(
+                    identifier.value,
+                    value_expr,
+                    identifier.line,
+                    identifier.column,
+                )
 
             if next_token.type == TokenType.EQUALS:
                 self.advance()  # identifier
@@ -432,12 +681,74 @@ class Parser:
 
             node = self.primary()
 
+            # Instance property assignment, compound assignment and increment/decrement
+            if (
+                isinstance(node, InstancePropertyAccessNode)
+                and isinstance(node.collection, VarAccessNode)
+            ):
+                if self.current_token.type in (
+                    TokenType.INCREMENT,
+                    TokenType.DECREMENT,
+                ):
+                    op_token = self.advance()
+
+                    old_value = InstancePropertyAccessNode(
+                        node.collection,
+                        node.property_name,
+                        identifier.line,
+                        identifier.column,
+                    )
+
+                    value = BinOpNode(
+                        old_value,
+                        "+" if op_token.type == TokenType.INCREMENT else "-",
+                        NumberNode(1, op_token.line, op_token.column),
+                        op_token.line,
+                        op_token.column,
+                    )
+
+                elif self.current_token.type == TokenType.EQUALS:
+                    self.advance()
+                    value = self.expression()
+
+                elif self.current_token.type in COMPOUND_OPERATORS:
+                    op_token = self.advance()
+
+                    old_value = InstancePropertyAccessNode(
+                        node.collection,
+                        node.property_name,
+                        identifier.line,
+                        identifier.column,
+                    )
+
+                    value = BinOpNode(
+                        old_value,
+                        COMPOUND_OPERATORS[op_token.type],
+                        self.expression(),
+                        op_token.line,
+                        op_token.column,
+                    )
+
+                else:
+                    value = None
+
+                if value is not None:
+                    return InstancePropertyAssignNode(
+                        node.collection.name,
+                        node.property_name,
+                        value,
+                        identifier.line,
+                        identifier.column,
+                    )
+
+            # Indexed assignment
             if (
                 isinstance(node, IndexNode)
                 and self.current_token.type == TokenType.EQUALS
             ):
                 self.advance()  # '='
                 value = self.expression()
+
                 return IndexAssignNode(
                     node.collection,
                     node.index,
@@ -453,6 +764,48 @@ class Parser:
             f"ORCA Syntax Error: Invalid statement starting with {self.current_token.value!r}",
             line=self.current_token.line,
             column=self.current_token.column,
+        )
+
+    def import_statement(self) -> ImportNode:
+        import_token = self.consume(TokenType.IMPORT, "Expected 'import'")
+        module_token = self.consume(
+            TokenType.IDENTIFIER,
+            "Expected module name after 'import'"
+        )
+        return ImportNode(
+            module_token.value,
+            import_token.line,
+            import_token.column,
+        )
+
+    def class_definition(self) -> ClassNode:
+        class_token = self.consume(TokenType.CLASS, "Expected 'class'")
+
+        name = self.consume(
+            TokenType.IDENTIFIER,
+            "Expected class name"
+        )
+
+        parent_name = None
+
+        if self.current_token.type == TokenType.EXTENDS:
+            self.advance()
+
+            parent = self.consume(
+                TokenType.IDENTIFIER,
+                "Expected parent class name after 'extends'"
+            )
+
+            parent_name = parent.value
+
+        body = self.block()
+
+        return ClassNode(
+            name.value,
+            body,
+            class_token.line,
+            class_token.column,
+            parent_name
         )
 
     def function_definition(self) -> FunctionDefNode:
@@ -524,13 +877,69 @@ class Parser:
             return_token.column
         )
 
-    def nonlocal_statement(self) -> NonlocalNode:
-        token = self.consume(TokenType.NONLOCAL, "Expected 'nonlocal'")
+    def try_statement(self) -> TryNode:
+        try_token = self.consume(
+            TokenType.TRY,
+            "Expected 'try'"
+        )
+
+        try_body = self.block()
+
+        catch_name = None
+        catch_body = None
+        finally_body = None
+
+        # Optional catch block
+        if self.current_token.type == TokenType.CATCH:
+            self.advance()
+
+            catch_name = self.consume(
+                TokenType.IDENTIFIER,
+                "Expected error variable after 'catch'"
+            )
+
+            catch_body = self.block()
+
+        # Optional finally block
+        if self.current_token.type == TokenType.FINALLY:
+            self.advance()
+            finally_body = self.block()
+
+        # At least catch or finally is required
+        if catch_body is None and finally_body is None:
+            raise OrcaSyntaxError(
+                "ORCA Syntax Error: Expected 'catch' or 'finally' after try block",
+                line=self.current_token.line,
+                column=self.current_token.column,
+            )
+
+        return TryNode(
+            try_body=try_body,
+            catch_name=catch_name.value if catch_name else None,
+            catch_body=catch_body,
+            finally_body=finally_body,
+            line=try_token.line,
+            column=try_token.column,
+        )
+
+    def throw_statement(self) -> ThrowNode:
+        throw_token = self.consume(TokenType.THROW, "Expected 'throw'")
+
+        value_expr = self.expression()
+
+        return ThrowNode(
+            value_expr,
+            throw_token.line,
+            throw_token.column,
+        )
+
+    def outer_statement(self) -> OuterNode:
+        token = self.consume(TokenType.OUTER, "Expected 'outer'")
 
         names = []
         name = self.consume(
             TokenType.IDENTIFIER,
-            "Expected variable name after 'nonlocal'"
+            "Expected variable name after 'outer'"
         )
         names.append(name.value)
 
@@ -544,14 +953,14 @@ class Parser:
 
             if name.value in names:
                 raise OrcaSyntaxError(
-                    f"ORCA Syntax Error: Duplicate nonlocal name '{name.value}'",
+                    f"ORCA Syntax Error: Duplicate outer name '{name.value}'",
                     line=name.line,
                     column=name.column
                 )
 
             names.append(name.value)
 
-        return NonlocalNode(names, token.line, token.column)
+        return OuterNode(names, token.line, token.column)
 
     def if_statement(self) -> IfNode:
         if_token = self.consume(TokenType.IF, "Expected 'if'")
@@ -561,7 +970,7 @@ class Parser:
         condition = self.expression()
         branches.append((condition, self.block()))
 
-        while self.current_token.type == TokenType.ELIF:
+        while self.current_token.type == TokenType.ORIF:
             self.advance()
             branches.append((self.expression(), self.block()))
 
@@ -713,6 +1122,14 @@ class Parser:
             self.advance()
             node = NullNode(token.line, token.column)
 
+        elif token.type == TokenType.THIS:
+            self.advance()
+            node = ThisNode(token.line, token.column)
+
+        elif token.type == TokenType.PARENT:
+            self.advance()
+            node = ParentNode(token.line, token.column)
+
         elif token.type == TokenType.IDENTIFIER:
             self.advance()
             name = token.value
@@ -846,22 +1263,44 @@ class Parser:
 
             elif self.current_token.type == TokenType.DOT:
                 dot_token = self.advance()
-                method_token = self.consume(
-                    TokenType.IDENTIFIER, "Expected method name after '.'"
-                )
-                self.consume(TokenType.LPAREN, "Expected '(' after method name")
 
-                args = []
-                if self.current_token.type != TokenType.RPAREN:
-                    args.append(self.expression())
-                    while self.current_token.type == TokenType.COMMA:
-                        self.advance()
+                property_token = self.consume(
+                    TokenType.IDENTIFIER,
+                    "Expected property or method name after '.'"
+                )
+
+                if self.current_token.type == TokenType.LPAREN:
+                    self.advance()
+
+                    args = []
+                    if self.current_token.type != TokenType.RPAREN:
                         args.append(self.expression())
 
-                self.consume(TokenType.RPAREN, "Expected ')' after method arguments")
-                node = MethodCallNode(
-                    node, method_token.value, args, dot_token.line, dot_token.column
-                )
+                        while self.current_token.type == TokenType.COMMA:
+                            self.advance()
+                            args.append(self.expression())
+
+                    self.consume(
+                        TokenType.RPAREN,
+                        "Expected ')' after method arguments"
+                    )
+
+                    node = MethodCallNode(
+                        node,
+                        property_token.value,
+                        args,
+                        dot_token.line,
+                        dot_token.column
+                    )
+
+                else:
+                    node = InstancePropertyAccessNode(
+                        node,
+                        property_token.value,
+                        dot_token.line,
+                        dot_token.column
+                    )
+
             else:
                 break
 
@@ -903,8 +1342,65 @@ def run_parser_tests():
     call = parse_expr('student("Nikhil", age = 24)')
     assert len(call.arguments) == 1 and call.keyword_arguments.keys() == {"age"}
 
-    # Nonlocal declarations
-    assert parse_stmts("nonlocal count, total")[0].names == ["count", "total"]
+    # Outer declarations
+    assert parse_stmts("outer count, total")[0].names == ["count", "total"]
+
+    # Import statements
+    import_stmt = parse_stmts("import math_utils")[0]
+    assert isinstance(import_stmt, ImportNode)
+    assert import_stmt.module_name == "math_utils"
+
+    # Class declarations
+    class_stmt = parse_stmts("class Person {}")[0]
+    assert isinstance(class_stmt, ClassNode)
+    assert class_stmt.name == "Person"
+    assert class_stmt.parent_name is None
+    assert class_stmt.body == []
+
+    # Class with instance method, this property assignment, compound assignment, increment/decrement, this method call & inheritance
+    class_stmt = parse_stmts("""class Dog extends Animal {
+        fn init(name) {
+            this.name = name
+            this.age += 1
+            this.age++
+            this.age--
+            parent.init(name)
+            this.speak()
+        }
+        fn speak() {
+            display(this.name)
+        }
+    }""")[0]
+
+    assert isinstance(class_stmt, ClassNode)
+    assert class_stmt.name == "Dog"
+    assert class_stmt.parent_name == "Animal"
+    assert len(class_stmt.body) == 2
+
+    init_fn = class_stmt.body[0]
+    assert isinstance(init_fn, FunctionDefNode)
+    assert isinstance(init_fn.body[0], InstancePropertyAssignNode)
+    assert isinstance(init_fn.body[1], InstancePropertyAssignNode)
+    assert isinstance(init_fn.body[1].value, BinOpNode)
+    assert isinstance(init_fn.body[2], InstancePropertyAssignNode)
+    assert init_fn.body[2].value.op == "+"
+    assert isinstance(init_fn.body[3], InstancePropertyAssignNode)
+    assert init_fn.body[3].value.op == "-"
+    assert isinstance(init_fn.body[4], MethodCallNode)
+    assert isinstance(init_fn.body[4].collection, ParentNode)
+    assert isinstance(init_fn.body[5], MethodCallNode)
+    assert isinstance(init_fn.body[5].collection, ThisNode)
+
+    # Instance property increment/decrement on object identifier
+    prop_stmts = parse_stmts("player.score++\nplayer.score--")
+    assert isinstance(prop_stmts[0], InstancePropertyAssignNode)
+    assert prop_stmts[0].object_name == "player"
+    assert prop_stmts[0].property_name == "score"
+    assert prop_stmts[0].value.op == "+"
+    assert isinstance(prop_stmts[1], InstancePropertyAssignNode)
+    assert prop_stmts[1].object_name == "player"
+    assert prop_stmts[1].property_name == "score"
+    assert prop_stmts[1].value.op == "-"
 
     # Syntax error validations
     invalid_cases = (
@@ -915,16 +1411,42 @@ def run_parser_tests():
         "fn greet(name, age = 18, age = 20) { display(name) }",
         'student(name = "A", name = "B")',
         'student(name = "A", 24)',
-        "nonlocal",
-        "nonlocal count, count",
+        "outer",
+        "outer count, count",
+        "import",
+        "class",
+        "class 123 {}",
+        "class Person",
     )
     for bad in invalid_cases:
         try:
-            parse_stmts(bad) if bad.startswith(("fn ", "if ", "nonlocal", "(")) else parse_expr(bad)
+            parse_stmts(bad) if bad.startswith(("fn ", "if ", "outer", "import", "class", "(")) else parse_expr(bad)
         except OrcaSyntaxError as err:
             assert err.line is not None and err.column is not None
         else:
             raise AssertionError(f"Expected OrcaSyntaxError for: {bad}")
+
+    # Exception handling
+    try_code = """
+    try {
+        display(10)
+    }
+    catch error {
+        display(error)
+    }
+    """
+
+    try_node = parse_stmts(try_code)[0]
+
+    assert isinstance(try_node, TryNode)
+    assert try_node.catch_name == "error"
+    assert len(try_node.try_body) == 1
+    assert len(try_node.catch_body) == 1
+
+    throw_node = parse_stmts('throw "Something went wrong"')[0]
+
+    assert isinstance(throw_node, ThrowNode)
+    assert throw_node.value_expr.value == "Something went wrong"
 
     print("All parser tests passed!")
 

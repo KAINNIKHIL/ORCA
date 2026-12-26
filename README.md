@@ -1,46 +1,102 @@
+<div align="center">
+
 # ORCA
 
-**ORCA** is an independently designed programming language and interpreter implemented in Python. It combines a handwritten lexer, a recursive-descent parser, an Abstract Syntax Tree (AST), and a tree-walking interpreter.
+**An independently designed, dynamically typed programming language and tree-walking interpreter written in Python.**
 
-![Version](https://img.shields.io/badge/version-0.1.0-blue)
+![Release](https://img.shields.io/badge/release-v2.0.0-blue)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 
+*Handwritten Lexer · Recursive-Descent Parser · AST · Tree-Walking Interpreter*
+
+</div>
+
+---
+
+## Table of Contents
+
+- [What is ORCA?](#what-is-orca)
+- [Design Philosophy](#design-philosophy)
+- [Features](#features)
+- [Code Examples](#code-examples)
+- [Installation and Requirements](#installation-and-requirements)
+- [Running an ORCA File](#running-an-orca-file)
+- [Interactive REPL](#interactive-repl)
+- [Language & Built-in Reference](#language--built-in-reference)
+- [Project Architecture](#project-architecture)
+- [Running Tests](#running-tests)
+- [Known Limitations](#known-limitations)
+- [Future Roadmap (V3 — Planned)](#future-roadmap-v3--planned)
+- [Contributing](#contributing)
+
+---
+
 ## What is ORCA?
 
-ORCA is a dynamically typed, interpreted language with its own syntax, scoping rules, data types, and error reporting. Every program goes through the same pipeline:
+**ORCA** is a dynamically typed, interpreted programming language with its own syntax, lexical scoping rules, object-oriented system, module loader, file I/O built-ins, and structured error reporting. Every program executes through the same three-stage pipeline:
 
-1. **Lexer (`lexer.py`)** scans source code into tokens with line and column metadata.
-2. **Parser (`parser.py`)** transforms tokens into an AST using recursive descent.
-3. **Interpreter (`interpreter.py`)** walks and evaluates the AST directly against scoped `Environment` objects (`environment.py`).
+1. **Lexer (`lexer.py`)** — Scans source code into tokens with line and column metadata.
+2. **Parser (`parser.py`)** — Converts tokens into an Abstract Syntax Tree (AST) using recursive descent.
+3. **Interpreter (`interpreter.py`)** — Walks and evaluates the AST directly against scoped `Environment` objects (`environment.py`).
 
-ORCA does **not** transpile code into JavaScript and does **not** use Python's `eval()` to execute ORCA programs.
+ORCA does **not** transpile code into JavaScript and does **not** use Python's `eval()` to execute programs.
+
+---
 
 ## Design Philosophy
 
-- **Explicit and strict types:** Conditions must be booleans, equality (`==`, `!=`) compares both type and value, and logical operators (`and`, `or`, `not`) accept only booleans.
-- **Readable syntax:** Uses `fn` for functions, `display(...)` for output, `each ... in ...` and `repeat` for loops, and `//` for single-line comments.
-- **Clear diagnostics:** Syntax and runtime errors report line and column numbers with a source-line snippet and caret (`^`).
-- **Simple, zero-dependency implementation:** Runs using only Python's standard library.
+- **Explicit and strict types:** Conditions must evaluate to booleans, equality (`==`, `!=`) compares both type and value, and logical operators (`and`, `or`, `not`) accept only booleans.
+- **Readable syntax:** Uses `fn` for functions, `display(...)` for output, `orif` for chained conditionals, `outer` for enclosing-function bindings, `each ... in ...` / `repeat` for loops, and `//` for single-line comments.
+- **Clear diagnostics:** Syntax and runtime errors report line and column numbers along with the offending source line and a caret (`^`).
+- **Zero external dependencies:** Implemented entirely with Python's standard library.
+
+---
 
 ## Features
 
-- Single-line comments (`//`)
-- Data types: `number` (integer and float), `string`, `boolean` (`true`, `false`), `null`, `list`, and `dictionary`
+### Core Language
+- Single-line comments (`//`) and string escape sequences (`\n`, `\t`, `\"`, `\\`)
+- Data types: `number` (`int` and `float`), `string`, `boolean` (`true`, `false`), `null`, `list`, `dictionary`, `class`, and `instance`
 - Arithmetic (`+`, `-`, `*`, `/`, `%`), comparison (`==`, `!=`, `<`, `>`, `<=`, `>=`), membership (`in`, `not in`), and short-circuit logical operators (`and`, `or`, `not`)
-- Conditionals: `if`, `elif`, `else`
+- **Compound assignments:** `+=`, `-=`, `*=`, `/=`, `%=` (on variables, `this.prop`, and `obj.prop`)
+- **Postfix increment / decrement:** `++`, `--` (on variables, `this.prop`, and `obj.prop`)
+- Conditionals: `if`, `orif`, `else`
 - Loops: `repeat`, `while`, `each` (over lists or inclusive integer ranges `start..end`), with `break` and `continue`
-- User-defined functions (`fn`) with default parameters, keyword arguments, and recursion (up to call depth 100)
-- Lexical scoping and closures that retain and mutate enclosing function variables via `nonlocal`
-- Non-negative indexing and slicing on lists and strings, plus index assignment on lists and dictionaries
-- Ordered dictionaries with strict key-type matching
+- Ordered dictionaries with strict key-type matching (`string`, `number`, or `boolean` keys)
+- **Negative indexing** on lists and strings (plus non-negative slicing `[start:end]` and indexed assignment on lists and dictionaries)
 - Circular list and dictionary display protection (renders self-references as `[...]` or `{...}`)
-- Built-in functions: `input`, `int`, `float`, `str`, `type`, `length`
-- Output statement: `display(...)`
-- Built-in methods for strings, lists, and dictionaries
-- Interactive REPL with multiline brace-based block input and error recovery (errors do not terminate the session)
 
-## Example ORCA Program
+### Functions & Closures
+- User-defined functions (`fn`) with default parameters, keyword arguments, and recursion (capped at `max_call_depth = 100`)
+- Lexical scoping and **closures** that retain and mutate enclosing function variables via `outer`
+
+### Object-Oriented Programming (OOP)
+- Classes (`class`) with `init` constructors and instance methods
+- Instance property access and assignment via `this` inside methods and `obj.prop` outside
+- Single **inheritance** with `extends` and parent method/constructor invocation via `parent`
+
+### Modules
+- Module loading via `import <module_name>` (loads `<module_name>.orca` relative to the current working directory)
+- Module caching (`module_cache`) and **circular import detection** (`loading_modules`)
+- Isolated module global environment; call exported functions with `module.func(...)`
+
+### Exception Handling
+- Structured error handling with `try`, `catch <err>`, `finally`, and explicit `throw <expr>`
+- Catches both thrown ORCA values and runtime errors (`OrcaNameError`, `OrcaTypeError`, `OrcaRuntimeError`)
+
+### File & Directory Operations
+- Sandboxed to the current working directory (blocks path traversal outside `cwd`)
+- Built-ins for reading, writing, appending, replacing text, renaming, copying, deleting, checking existence, and managing directories
+
+### Interactive Shell
+- Built-in REPL with multiline brace-based block input and session-preserving error recovery
+
+---
+
+## Code Examples
+
+### Hello World & Default Parameters
 
 ```text
 // hello.orca
@@ -52,19 +108,138 @@ display(greet())
 display(greet("Nikhil"))
 ```
 
-Expected output:
-
+Output:
 ```text
 Hello, World!
 Hello, Nikhil!
 ```
 
-## Installation and Setup
+### Conditionals (`if` / `orif` / `else`), Compound Assignment & `++` / `--`
 
-ORCA has no external package dependencies. You only need Python 3.10+ installed (the codebase uses union type annotation syntax such as `int | float` in `parser.py`).
+```text
+score = 80
+score += 5
+score++
 
-1. Clone or download the ORCA project directory containing the source files.
-2. Open a terminal in the project directory.
+if score >= 90 {
+    display("A")
+} orif score >= 80 {
+    display("B")
+} else {
+    display("C")
+}
+
+score--
+display(score)
+```
+
+### Closures with `outer`
+
+```text
+fn make_counter() {
+    count = 0
+    fn increment() {
+        outer count
+        count++
+        return count
+    }
+    return increment
+}
+
+counter = make_counter()
+display(counter())
+display(counter())
+```
+
+### Negative Indexing
+
+```text
+items = ["alpha", "beta", "gamma"]
+display(items[-1])     // gamma
+items[-2] = "BETA"
+display(items)         // ['alpha', 'BETA', 'gamma']
+display("ORCA"[-1])    // A
+```
+
+### OOP & Inheritance (`class`, `extends`, `this`, `parent`)
+
+```text
+class Animal {
+    fn init(name) {
+        this.name = name
+    }
+
+    fn speak() {
+        display(this.name + " speaks")
+    }
+}
+
+class Dog extends Animal {
+    fn init(name) {
+        parent.init(name)
+        this.treats = 0
+    }
+
+    fn speak() {
+        parent.speak()
+        this.treats++
+        display(this.name + " barks")
+    }
+}
+
+d = Dog("Rex")
+d.speak()
+display(d.treats)
+```
+
+### Modules (`import`)
+
+```text
+import maths
+
+display(maths.add(2, 3))         // 5
+display(maths.sqrt(16))          // 4.0
+display(maths.round(3.14159, 2)) // 3.14
+```
+
+*(Loads `maths.orca` from the current working directory.)*
+
+### Exception Handling (`try` / `catch` / `finally` / `throw`)
+
+```text
+try {
+    throw "Something went wrong"
+} catch err {
+    display("Caught: " + err)
+} finally {
+    display("Done")
+}
+```
+
+### File Operations
+
+```text
+write("demo.txt", "Hello ORCA")
+append("demo.txt", " V2!")
+replace("demo.txt", "V2", "V2.0.0")
+display(read("demo.txt"))
+display(exists("demo.txt"))
+delete("demo.txt")
+```
+
+---
+
+## Installation and Requirements
+
+- **Python 3.10+** (required for union type annotations such as `int | float` in `parser.py`)
+- **No external dependencies** (uses Python standard library only)
+
+```bash
+git clone <your-repo-url>
+cd ORCA
+```
+
+---
 
 ## Running an ORCA File
 
@@ -74,15 +249,17 @@ Source files must use the `.orca` extension (checked case-insensitively):
 python orca.py path/to/program.orca
 ```
 
-Check the interpreter version:
+Check the CLI version string:
 
 ```bash
 python orca.py --version
 ```
 
-## Starting the Interactive REPL
+---
 
-Run `orca.py` without a file argument to start the interactive shell:
+## Interactive REPL
+
+Launch the interactive shell by running `orca.py` with no file argument:
 
 ```bash
 python orca.py
@@ -91,7 +268,7 @@ python orca.py
 Example session:
 
 ```text
-ORCA 0.1.0
+ORCA 2.0.0
 Type 'exit' or 'quit' to quit.
 
 orca> x = 10
@@ -103,80 +280,142 @@ orca> exit
 Goodbye!
 ```
 
-Multiline continuation prompts with `... ` whenever the number of `{` tokens exceeds `}` tokens (it tracks unmatched braces rather than general incomplete expressions). Errors during execution are printed without closing the session. Type `exit` or `quit` (or press `Ctrl+C` / `EOF`) to leave.
+- Enter `... ` continuation lines automatically whenever `{` tokens outnumber `}` tokens.
+- Errors are printed without exiting the session.
+- Type `exit` or `quit` (or press `Ctrl+C` / `EOF`) to leave.
+
+---
+
+## Language & Built-in Reference
+
+<details>
+<summary><b>Keywords</b></summary>
+
+`display` · `if` · `orif` · `else` · `fn` · `return` · `outer` · `try` · `catch` · `throw` · `finally` · `repeat` · `while` · `each` · `in` · `true` · `false` · `break` · `continue` · `and` · `or` · `not` · `null` · `import` · `class` · `this` · `extends` · `parent`
+
+</details>
+
+<details>
+<summary><b>Built-in Functions</b></summary>
+
+| Category | Functions |
+| :--- | :--- |
+| **I/O & Conversion** | `input([prompt])`, `int(x)`, `float(x)`, `str(x)`, `type(x)`, `length(x)` |
+| **Random** | `random(min, max)` |
+| **File Operations** | `read(path)`, `write(path, content)`, `append(path, content)`, `replace(path, old, new)`, `rename(old, new)`, `copy(src, dst)`, `delete(path)`, `exists(path)` |
+| **Directories** | `create_dir(path)`, `list_dir(path)`, `remove_dir(path)` |
+
+*(Built-in functions do not support keyword arguments. Output uses the `display(expr)` statement.)*
+
+</details>
+
+<details>
+<summary><b>Collection & String Methods</b></summary>
+
+| Type | Methods |
+| :--- | :--- |
+| **String** | `upper()`, `lower()`, `trim()`, `split(sep)`, `replace(old, new)`, `contains(sub)`, `count(sub)`, `length()` |
+| **List** | `copy()`, `append(val)`, `pop([idx])`, `length()`, `insert(idx, val)`, `remove(val)`, `clear()`, `reverse()`, `index(val)` |
+| **Dictionary** | `keys()`, `values()`, `length()`, `contains(key)`, `remove(key)`, `clear()` |
+
+</details>
+
+<details>
+<summary><b>Standard Module: <code>maths.orca</code></b></summary>
+
+| Function | Behavior / Notes |
+| :--- | :--- |
+| `maths.add(a, b)` | Returns `a + b` |
+| `maths.subtract(a, b)` | Returns `a - b` |
+| `maths.multiply(a, b)` | Returns `a * b` |
+| `maths.divide(a, b)` | Returns `a / b`; throws `"Cannot divide by zero"` if `b == 0` |
+| `maths.square(n)` | Returns `n * n` |
+| `maths.cube(n)` | Returns `n * n * n` |
+| `maths.abs(n)` | Returns absolute value of `n` |
+| `maths.max(a, b)` | Returns the larger of `a` and `b` |
+| `maths.min(a, b)` | Returns the smaller of `a` and `b` |
+| `maths.power(base, exp)` | Computes `base` raised to non-negative integer `exp`; throws if `exp < 0` |
+| `maths.factorial(n)` | Returns `n!` for non-negative integer `n`; throws if `n < 0` |
+| `maths.pi()` | Returns `3.14159265359` |
+| `maths.sqrt(n)` | Approximates $\sqrt{n}$ via 20 iterations; returns `0` for `0`, throws if `n < 0` |
+| `maths.round(n, decimals = 0)` | Rounds `n` to `decimals` places (returns a float due to `/`) |
+
+</details>
+
+---
+
+## Project Architecture
+
+```text
+.
+├── orca.py                 # CLI entry point, ORCA_VERSION, error formatter, and REPL
+├── lexer.py                # Tokenizer, Token/TokenType definitions, and lexer tests
+├── parser.py               # AST node classes, recursive-descent Parser, and parser tests
+├── interpreter.py          # Tree-walking Interpreter, ORCAFunction, ORCAModule, ORCAClass,
+│                           # ORCAInstance, ORCAParent, ORCADictionary, and built-ins
+├── environment.py          # Environment class for global, function, and block scopes
+├── errors.py               # OrcaError base class and subclasses (Name, Type, Runtime, Syntax)
+├── maths.orca              # Sample/standard math module
+├── hello.orca              # Sample ORCA program
+├── ORCA_LANGUAGE.md        # Language specification
+├── EXAMPLES.md             # Additional usage examples
+├── CHANGELOG.md            # Release history
+├── test_orca.py            # Top-level test runner
+├── test_errors.py          # CLI error-formatting tests
+├── test_file_handling.py   # File/directory operation tests
+└── test_oop.py             # OOP and inheritance tests
+```
+
+---
 
 ## Running Tests
 
-Run the top-level test runner to execute all configured test scripts:
+Run the top-level test runner:
 
 ```bash
 python test_orca.py
 ```
 
-`test_orca.py` runs the following files sequentially (with a 60-second timeout per file) and prints a pass/fail summary, exiting with status `1` if any file fails:
-
-1. `lexer.py` — runs `run_lexer_tests()`
-2. `parser.py` — runs `run_parser_tests()`
-3. `interpreter.py` — invoked by the runner, though it currently contains no `__main__` test block
-4. `test_errors.py` — runs `run_all_tests()` (6 subprocess CLI error tests)
-
-You can also run individual test files directly:
+Or run individual test suites directly:
 
 ```bash
 python lexer.py
 python parser.py
 python test_errors.py
+python test_file_handling.py
+python test_oop.py
 ```
 
-## Project Structure
-
-```text
-.
-├── orca.py          # CLI entry point, version constant, error formatter, and REPL
-├── lexer.py         # Tokenizer, Token/TokenType definitions, and lexer tests
-├── parser.py        # AST node classes, recursive-descent Parser, and parser tests
-├── interpreter.py   # Tree-walking Interpreter, ORCAFunction, and ORCADictionary
-├── environment.py   # Environment class for global, function, and block scopes
-├── errors.py        # OrcaError base class and error subclasses
-├── test_errors.py   # Integrated CLI error-formatting tests (6 cases)
-└── test_orca.py     # Top-level test runner for lexer, parser, interpreter, and errors
-```
-
-## Current Version
-
-`ORCA 0.1.0` (defined as `ORCA_VERSION = "0.1.0"` in `orca.py`).
+---
 
 ## Known Limitations
 
-- No `try`/`except` error handling in ORCA code; runtime errors terminate program execution.
-- No negative indexing or negative slice indices on lists or strings.
+- Negative indices are supported for indexing and list index assignment, **not** for slicing (`[start:end]`).
 - No slice step syntax (`[start:end:step]`).
-- No compound assignment operators (`+=`, `-=`, etc.).
-- No random number generator built-in function.
-- No file I/O, module imports, or classes/objects.
+- Compound assignments (`+=`, `-=`, etc.) and `++`/`--` are not supported on indexed expressions (`list[i] += 1`).
+- File and directory operations are restricted to the current working directory.
 - Maximum function call depth is capped at `100` (`max_call_depth = 100`).
 - Bare `return` (without an expression) is only parsed when immediately followed by `}`.
+- Declaring `outer` after a variable has already been assigned in the same function raises an unhandled `ValueError` in `environment.py` rather than a formatted `OrcaRuntimeError`.
 - In `orca.py`, unexpected non-`OrcaError` exceptions in REPL mode print a `DEBUG ERROR:` line instead of the generic `ORCA Internal Error:` message used in file mode.
-- Declaring `nonlocal` after a variable has already been assigned in the same function triggers an unhandled `ValueError` in `environment.py` rather than a formatted `OrcaRuntimeError`.
+- Module member access currently supports calling module functions (`mod.fn(...)`), not accessing non-function module variables.
+- Keyword arguments are supported on user-defined function and class constructor calls, not on built-in functions or method calls.
 
-## Future Roadmap (Planned — Not Yet Implemented)
+---
 
-The following features are planned for V2 and are **not** available in V1:
+## Future Roadmap (V3 — Planned)
 
-- File handling
-- `try`/`except`
-- Modules and imports
-- Classes and objects
-- Inheritance
+The following items are **not** yet implemented:
+
 - Bytecode compiler and Virtual Machine
-- Performance optimization
+- Performance optimizations
 - Possible C++ implementation
 
-## Contribution Guidance
+---
 
-When contributing to ORCA:
+## Contributing
 
 1. Keep the lexer, parser, AST, environment, and interpreter cleanly separated.
-2. Add corresponding checks to `run_lexer_tests()` (`lexer.py`), `run_parser_tests()` (`parser.py`), and `test_errors.py` when modifying tokens, grammar, or error formatting.
-3. Verify error messages raise the appropriate `OrcaError` subclass with `line` and `column` information whenever possible.
-4. Update documentation (`README.md`, `ORCA_LANGUAGE.md`, `EXAMPLES.md`, `CHANGELOG.md`) to match implemented behavior only.
+2. Add corresponding tests in `lexer.py`, `parser.py`, and the relevant `test_*.py` suites when modifying tokens, grammar, or runtime behavior.
+3. Raise the appropriate `OrcaError` subclass (`OrcaSyntaxError`, `OrcaNameError`, `OrcaTypeError`, `OrcaRuntimeError`) with `line` and `column` metadata wherever possible.
+4. Keep documentation (`README.md`, `ORCA_LANGUAGE.md`, `EXAMPLES.md`, `CHANGELOG.md`) aligned with implemented behavior only.

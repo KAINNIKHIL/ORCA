@@ -7,7 +7,7 @@ from parser import Parser
 from interpreter import Interpreter
 from errors import OrcaError
 
-ORCA_VERSION = "0.1.0"
+ORCA_VERSION = "2.0.0"
 
 
 def format_error(error, source):
@@ -103,9 +103,7 @@ def run_repl():
             break
 
         except Exception as error:
-            print(
-        f"DEBUG ERROR: {type(error).__name__}: {error}"
-    )
+            print(f"DEBUG ERROR: {type(error).__name__}: {error}")
 
 
 def main():
@@ -161,6 +159,7 @@ def main():
             "Please report this issue."
         )
         raise SystemExit(1)
+
 
 if __name__ == "__main__":
     main()

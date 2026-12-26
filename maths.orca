@@ -1,0 +1,107 @@
+// maths.orca - Basic Math Module for ORCA
+
+fn add(a, b) {
+    return a + b
+}
+
+fn subtract(a, b) {
+    return a - b
+}
+
+fn multiply(a, b) {
+    return a * b
+}
+
+fn divide(a, b) {
+    if b == 0 {
+        throw "Cannot divide by zero"
+    }
+    return a / b
+}
+
+fn square(n) {
+    return n * n
+}
+
+fn cube(n) {
+    return n * n * n
+}
+
+fn abs(n) {
+    if n < 0 {
+        return -n
+    }
+    return n
+}
+
+fn max(a, b) {
+    if a >= b {
+        return a
+    }
+    return b
+}
+
+fn min(a, b) {
+    if a <= b {
+        return a
+    }
+    return b
+}
+
+fn power(base, exp) {
+    if exp < 0 {
+        throw "Exponent must be non-negative"
+    }
+    result = 1
+    repeat exp {
+        result = result * base
+    }
+    return result
+}
+
+fn factorial(n) {
+    if n < 0 {
+        throw "Factorial is not defined for negative numbers"
+    }
+    if n == 0 {
+        return 1
+    }
+    result = 1
+    each i in 1..n {
+        result = result * i
+    }
+    return result
+}
+
+fn pi() {
+    return 3.14159265359
+}
+
+fn sqrt(n) {
+    if n < 0 {
+        throw "Square root is not defined for negative numbers"
+    }
+
+    guess = n
+    if n == 0 {
+        return 0
+    }
+
+    repeat 20 {
+        guess = (guess + n / guess) / 2
+    }
+
+    return guess
+}
+
+fn round(n, decimals = 0) {
+    multiplier = power(10, decimals)
+    scaled = abs(n) * multiplier
+    rounded = int(scaled + 0.5)
+
+    if n < 0 {
+        return -rounded / multiplier
+    }
+
+    return rounded / multiplier
+}

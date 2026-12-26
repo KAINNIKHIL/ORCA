@@ -1,6 +1,6 @@
-# ORCA V1 Language Reference
+# ORCA V2.0.0 Language Reference
 
-Every syntax rule, operator, built-in function, method, and behavior in this reference is verified against the current ORCA V1 source files (`lexer.py`, `parser.py`, `interpreter.py`, `environment.py`, `errors.py`, and `orca.py`, version `0.1.0`).
+Every syntax rule, operator, built-in function, method, and behavior in this reference is verified against the current ORCA V2 source files (`lexer.py`, `parser.py`, `interpreter.py`, `environment.py`, `errors.py`, `orca.py`, and `maths.orca`).
 
 ---
 
@@ -16,7 +16,7 @@ Every syntax rule, operator, built-in function, method, and behavior in this ref
 8. [Comparison Operators](#8-comparison-operators)
 9. [Logical Operators](#9-logical-operators)
 10. [Equality and Type Behavior](#10-equality-and-type-behavior)
-11. [Conditional Statements: `if`, `elif`, `else`](#11-conditional-statements-if-elif-else)
+11. [Conditional Statements: `if`, `orif`, `else`](#11-conditional-statements-if-orif-else)
 12. [Loops: `repeat`, `while`, `each`](#12-loops-repeat-while-each)
 13. [`break` and `continue`](#13-break-and-continue)
 14. [Functions](#14-functions)
@@ -26,7 +26,7 @@ Every syntax rule, operator, built-in function, method, and behavior in this ref
 18. [Return Statements](#18-return-statements)
 19. [Local and Global Scope Behavior](#19-local-and-global-scope-behavior)
 20. [Lexical Scoping and Closures](#20-lexical-scoping-and-closures)
-21. [`nonlocal`](#21-nonlocal)
+21. [`outer`](#21-outer)
 22. [Lists](#22-lists)
 23. [List Indexing and Slicing](#23-list-indexing-and-slicing)
 24. [List Methods](#24-list-methods)
@@ -39,6 +39,12 @@ Every syntax rule, operator, built-in function, method, and behavior in this ref
 31. [Type Conversions](#31-type-conversions)
 32. [Error Handling and Error Messages](#32-error-handling-and-error-messages)
 33. [Operator Precedence](#33-operator-precedence)
+34. [Compound Assignments and Increment/Decrement](#34-compound-assignments-and-incrementdecrement)
+35. [Exception Handling: `try`, `catch`, `finally`, `throw`](#35-exception-handling-try-catch-finally-throw)
+36. [Modules and `import`](#36-modules-and-import)
+37. [Classes, Objects, and Inheritance](#37-classes-objects-and-inheritance)
+38. [File and Directory Operations](#38-file-and-directory-operations)
+39. [Random Number Generation](#39-random-number-generation)
 
 ---
 
@@ -73,7 +79,7 @@ Identifiers must begin with an ASCII letter (`a-z`, `A-Z`) or underscore (`_`), 
 ```text
 name = "ORCA"
 count = 10
-count = count + 5
+count += 5
 display(name)
 display(count)
 ```
@@ -85,15 +91,17 @@ ORCA
 15
 ```
 
+ORCA also supports compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`) and postfix increment/decrement (`++`, `--`) on variables, `this.prop`, and `obj.prop`. See [Section 34](#34-compound-assignments-and-incrementdecrement).
+
 **Limitations:**
-- Compound assignment operators (`+=`, `-=`, `*=`, `/=`, `%=`) are not supported.
 - Indexed assignment (`collection[index] = value`) works only on lists and dictionaries, not strings.
+- Compound assignments and `++`/`--` are not supported on indexed expressions (`list[i] += 1`).
 
 ---
 
 ## 3. Data Types
 
-ORCA has six runtime value types returned by `type(value)`:
+ORCA has eight runtime value types returned by `type(value)`:
 
 | Type name | Description | Example |
 |---|---|---|
@@ -103,6 +111,8 @@ ORCA has six runtime value types returned by `type(value)`:
 | `"null"` | Absence of a value | `null` |
 | `"list"` | Ordered, mutable sequence | `[1, 2, 3]` |
 | `"dictionary"` | Ordered key-value mapping | `{"a": 1}` |
+| `"class"` | Class definition | `class Dog {}` |
+| `"instance"` | Instance of a class | `Dog()` |
 
 ```text
 display(type(10))
@@ -240,7 +250,7 @@ ORCA
 ```
 
 **Limitations:**
-- No exponentiation (`**`) or floor division (`//` begins a comment).
+- No exponentiation (`**`) or floor division (`//` begins a comment). For integer powers, use `maths.power(base, exp)`.
 - String repetition (`"a" * 3`) and adding a string to a number (`"a" + 1`) raise `OrcaTypeError`.
 - Division or modulo by zero raises `OrcaRuntimeError`.
 
@@ -344,14 +354,14 @@ false
 
 ---
 
-## 11. Conditional Statements: `if`, `elif`, `else`
+## 11. Conditional Statements: `if`, `orif`, `else`
 
 **Syntax:**
 
 ```text
 if condition {
     statements
-} elif other_condition {
+} orif other_condition {
     statements
 } else {
     statements
@@ -365,7 +375,7 @@ score = 82
 
 if score >= 90 {
     display("A")
-} elif score >= 75 {
+} orif score >= 75 {
     display("B")
 } else {
     display("C")
@@ -406,7 +416,7 @@ Repeats the body while `condition` evaluates to `true` (must be a boolean).
 i = 1
 while i <= 3 {
     display(i)
-    i = i + 1
+    i++
 }
 ```
 
@@ -545,7 +555,7 @@ Hi, Nikhil
 
 **Syntax:** `func_name(pos_arg, param = value)`
 
-User-defined functions support keyword arguments. Duplicate keyword arguments and positional arguments following keyword arguments raise `OrcaSyntaxError`. Supplying both a positional and keyword value for the same parameter, or an unknown keyword, raises `OrcaTypeError`.
+User-defined functions and class constructors (`init`) support keyword arguments. Duplicate keyword arguments and positional arguments following keyword arguments raise `OrcaSyntaxError`. Supplying both a positional and keyword value for the same parameter, or an unknown keyword, raises `OrcaTypeError`.
 
 ```text
 fn student(name, age = 18, city = "Noida") {
@@ -561,7 +571,7 @@ Expected output:
 Nikhil (24) - Delhi
 ```
 
-**Limitations:** Built-in functions (`input`, `int`, `float`, `str`, `type`, `length`) do **not** support keyword arguments.
+**Limitations:** Built-in functions and method calls (including module functions like `maths.round(...)`) do **not** support keyword arguments.
 
 ---
 
@@ -602,8 +612,8 @@ negative
 ORCA uses three scope types in `environment.py`: `"global"`, `"function"`, and `"block"`.
 
 - Reading a variable checks the current scope first, then walks up parent scopes.
-- Assigning inside a `"block"` scope updates an existing variable in the current function's block chain (or delegates to the function scope if declared `nonlocal`); otherwise it defines the variable in that block.
-- Assigning inside a `"function"` scope creates or updates a local variable unless the name was declared `nonlocal`.
+- Assigning inside a `"block"` scope updates an existing variable in the current function's block chain (or delegates to the function scope if declared `outer`); otherwise it defines the variable in that block.
+- Assigning inside a `"function"` scope creates or updates a local variable unless the name was declared `outer`.
 
 ```text
 x = 10
@@ -652,9 +662,9 @@ Expected output:
 
 ---
 
-## 21. `nonlocal`
+## 21. `outer`
 
-**Syntax:** `nonlocal name` or `nonlocal name1, name2`
+**Syntax:** `outer name` or `outer name1, name2`
 
 Declares that assignments to the listed names inside a function modify the nearest enclosing **function** scope that already defines that name.
 
@@ -663,8 +673,8 @@ fn make_counter() {
     count = 0
 
     fn inc() {
-        nonlocal count
-        count = count + 1
+        outer count
+        count++
         return count
     }
 
@@ -686,8 +696,8 @@ Expected output:
 **Limitations:**
 - Can only be used inside a function (`OrcaRuntimeError` otherwise).
 - Must reference a variable in an enclosing `"function"` scope (not global scope).
-- Duplicate names in the same `nonlocal` statement raise `OrcaSyntaxError`.
-- Declaring a name as `nonlocal` after it has already been assigned in the same function raises an unhandled `ValueError` in `environment.py` rather than a formatted `OrcaRuntimeError`.
+- Duplicate names in the same `outer` statement raise `OrcaSyntaxError`.
+- Declaring a name as `outer` after it has already been assigned in the same function raises an unhandled `ValueError` in `environment.py` rather than a formatted `OrcaRuntimeError`.
 
 ---
 
@@ -715,16 +725,18 @@ Expected output:
 ## 23. List Indexing and Slicing
 
 **Syntax:**
-- Read: `list[index]`
-- Write: `list[index] = value`
+- Read: `list[index]` (supports negative indices `-len(list)` to `len(list) - 1`)
+- Write: `list[index] = value` (supports negative indices `-len(list)` to `len(list) - 1`)
 - Slice: `list[start:end]`, `list[start:]`, `list[:end]`, `list[:]`
 
-Indices are 0-based non-negative integers.
+Indices are 0-based integers; negative indices count backward from the end of the list.
 
 ```text
 nums = [10, 20, 30, 40]
 nums[1] = 25
+nums[-1] = 45
 display(nums[0])
+display(nums[-1])
 display(nums[1:3])
 display(nums[:2])
 ```
@@ -733,6 +745,7 @@ Expected output:
 
 ```text
 10
+45
 [25, 30]
 [10, 25]
 ```
@@ -740,11 +753,11 @@ Expected output:
 **Slice bounds behavior (shared by lists and strings):**
 - Omitted `start` defaults to `0`; omitted `end` defaults to `len(collection)`.
 - Non-integer or boolean `start`/`end` raises `OrcaTypeError: Slice indexes must be integers`.
-- Negative `start` or `end` raises `OrcaRuntimeError: Slice indexes cannot be negative`.
+- Negative `start` or `end` raises `OrcaTypeError: Slice indexes cannot be negative`.
 - `start > len(collection)` or `end > len(collection)` raises `OrcaRuntimeError: Slice index out of range`. (`start == len` and `end == len` are valid.)
 - `start > end` does not raise an error; it returns an empty list (`[]`) or empty string (`""`).
 
-**Limitations:** Negative indexing, negative slice bounds, and slice steps (`[start:end:step]`) are not supported.
+**Limitations:** Negative slice bounds and slice steps (`[start:end:step]`) are not supported.
 
 ---
 
@@ -753,7 +766,7 @@ Expected output:
 | Method | Description | Return Value |
 |---|---|---|
 | `append(value)` | Adds an item to the end | `null` |
-| `pop()` / `pop(index)` | Removes and returns last item or item at `index` | Removed element |
+| `pop()` / `pop(index)` | Removes and returns last item or item at `index` (supports negative index) | Removed element |
 | `insert(index, value)` | Inserts `value` at `index` (`0 <= index <= len`) | `null` |
 | `remove(value)` | Removes first strictly equal match | `null` |
 | `clear()` | Removes all elements | `null` |
@@ -838,11 +851,12 @@ true
 
 **Syntax:** `text[index]`, `text[start:end]`, `text[start:]`, `text[:end]`, `text[:]`
 
-Strings support 0-based non-negative indexing and slicing, following the same slice bounds rules documented in [Section 23](#23-list-indexing-and-slicing).
+Strings support 0-based indexing (including negative indices `-len(text)` to `len(text) - 1`) and non-negative slicing following the same slice bounds rules documented in [Section 23](#23-list-indexing-and-slicing).
 
 ```text
 word = "ORCA"
 display(word[0])
+display(word[-1])
 display(word[1:3])
 display(word[:2])
 ```
@@ -851,11 +865,12 @@ Expected output:
 
 ```text
 O
+A
 RC
 OR
 ```
 
-**Limitations:** Strings are immutable; `word[0] = "A"` raises `OrcaTypeError`. Negative indices and out-of-range slice bounds raise `OrcaRuntimeError`.
+**Limitations:** Strings are immutable; `word[0] = "A"` raises `OrcaTypeError`. Negative slice bounds and out-of-range indices raise errors.
 
 ---
 
@@ -895,7 +910,7 @@ HELLO ORCA
 
 `display(expr)` is a language statement keyword that prints a formatted value to stdout.
 
-Built-in functions (none accept keyword arguments):
+Core built-in functions (none accept keyword arguments):
 
 | Function | Arguments | Description |
 |---|---|---|
@@ -905,6 +920,9 @@ Built-in functions (none accept keyword arguments):
 | `str(value)` | 1 value | Formats any supported value as a string |
 | `type(value)` | 1 value | Returns type name string |
 | `length(value)` | 1 string, list, or dict | Returns length as integer |
+| `random(min, max)` | 2 integers | Returns a random integer in `[min, max]` (see [Section 39](#39-random-number-generation)) |
+
+For file and directory built-ins (`read`, `write`, `append`, `replace`, `rename`, `copy`, `delete`, `exists`, `create_dir`, `list_dir`, `remove_dir`), see [Section 38](#38-file-and-directory-operations).
 
 ```text
 display(length("ORCA"))
@@ -974,11 +992,13 @@ ORCA defines a base error class `OrcaError` and four subclasses in `errors.py`:
 |---|---|---|
 | `OrcaError` | `ORCA Error` | Base exception class |
 | `OrcaSyntaxError` | `ORCA Syntax Error` | Invalid tokens or grammar |
-| `OrcaNameError` | `ORCA Name Error` | Undefined variable, function, or method |
+| `OrcaNameError` | `ORCA Name Error` | Undefined variable, function, property, or method |
 | `OrcaTypeError` | `ORCA Type Error` | Invalid operand, argument, index, or condition type |
-| `OrcaRuntimeError` | `ORCA Runtime Error` | Division by zero, out-of-range index, missing key, call depth, etc. |
+| `OrcaRuntimeError` | `ORCA Runtime Error` | Division by zero, out-of-range index, missing key, uncaught throw, call depth, etc. |
 
-When running via `orca.py`, errors include the location, source line, and caret pointer:
+Runtime errors and explicit throws can be caught inside ORCA code using `try`, `catch`, `finally`, and `throw`. See [Section 35](#35-exception-handling-try-catch-finally-throw).
+
+When running via `orca.py`, uncaught errors include the location, source line, and caret pointer:
 
 ```text
 ORCA Runtime Error [Line 1, Column 12]: Division by zero
@@ -1001,7 +1021,7 @@ Verified directly from the recursive-descent methods in `parser.py` (highest to 
 
 | Priority | Operators / Constructs | Parser Method |
 |---|---|---|
-| Highest | Parentheses `(...)`, function calls `name(...)`, indexing `[i]`, slicing `[start:end]`, method calls `.method(...)` | `primary()` |
+| Highest | Parentheses `(...)`, function calls `name(...)`, indexing `[i]`, slicing `[start:end]`, property access `.prop`, method calls `.method(...)` | `primary()` |
 | 2 | Unary `+`, unary `-` | `unary()` |
 | 3 | `*`, `/`, `%` | `factor()` |
 | 4 | `+`, `-` | `term()` |
@@ -1009,3 +1029,242 @@ Verified directly from the recursive-descent methods in `parser.py` (highest to 
 | 6 | Unary `not` | `logical_not()` |
 | 7 | `and` (short-circuit) | `logical_and()` |
 | Lowest | `or` (short-circuit) | `logical_or()` |
+
+---
+
+## 34. Compound Assignments and Increment/Decrement
+
+**Syntax:**
+- Compound assignment: `target += expr`, `target -= expr`, `target *= expr`, `target /= expr`, `target %= expr`
+- Postfix increment/decrement: `target++`, `target--`
+
+Supported targets: variables (`x`), `this` instance properties (`this.count`), and object identifier properties (`obj.score`). Internally, these desugar into binary `+`, `-`, `*`, `/`, or `%` assignment nodes.
+
+```text
+x = 10
+x += 5
+x++
+display(x)
+
+x -= 4
+x--
+display(x)
+```
+
+Expected output:
+
+```text
+16
+11
+```
+
+**Limitations:**
+- Only postfix `++` and `--` are supported as standalone statements (not prefix `++x` or inside larger expressions).
+- Not supported on indexed targets (e.g., `nums[0] += 1`).
+
+---
+
+## 35. Exception Handling: `try`, `catch`, `finally`, `throw`
+
+**Syntax:**
+
+```text
+try {
+    statements
+} catch err {
+    statements
+} finally {
+    statements
+}
+```
+
+At least one of `catch` or `finally` is required after `try { ... }`. `throw expr` raises an ORCA value directly, and `catch err` binds either the thrown value or the formatted string message of an `OrcaNameError`, `OrcaTypeError`, or `OrcaRuntimeError`.
+
+```text
+try {
+    throw "Custom failure"
+} catch err {
+    display("Caught: " + err)
+} finally {
+    display("Cleanup")
+}
+```
+
+Expected output:
+
+```text
+Caught: Custom failure
+Cleanup
+```
+
+**Behavior:** Uncaught `throw` statements propagate to `execute_program()` and raise `OrcaRuntimeError: Uncaught throw: <value>`.
+
+---
+
+## 36. Modules and `import`
+
+**Syntax:** `import module_name`
+
+Loads `<module_name>.orca` relative to the current working directory into an isolated module environment and binds it to `module_name`. Loaded modules are cached in `module_cache`, and circular imports are detected via `loading_modules` (`OrcaRuntimeError`).
+
+```text
+import maths
+
+display(maths.add(2, 3))
+display(maths.sqrt(16))
+display(maths.round(3.14159, 2))
+```
+
+Expected output:
+
+```text
+5
+4.0
+3.14
+```
+
+### Standard Module: `maths.orca`
+
+| Function | Behavior / Notes |
+|---|---|
+| `maths.add(a, b)` | Returns `a + b` |
+| `maths.subtract(a, b)` | Returns `a - b` |
+| `maths.multiply(a, b)` | Returns `a * b` |
+| `maths.divide(a, b)` | Returns `a / b`; throws `"Cannot divide by zero"` if `b == 0` |
+| `maths.square(n)` | Returns `n * n` |
+| `maths.cube(n)` | Returns `n * n * n` |
+| `maths.abs(n)` | Returns absolute value of `n` |
+| `maths.max(a, b)` | Returns the larger of `a` and `b` |
+| `maths.min(a, b)` | Returns the smaller of `a` and `b` |
+| `maths.power(base, exp)` | Computes `base` raised to non-negative integer `exp`; throws if `exp < 0` |
+| `maths.factorial(n)` | Returns `n!` for non-negative integer `n`; throws if `n < 0` |
+| `maths.pi()` | Returns `3.14159265359` |
+| `maths.sqrt(n)` | Approximates square root via 20 iterations; returns `0` for `0`, throws if `n < 0` |
+| `maths.round(n, decimals = 0)` | Rounds `n` to `decimals` places (returns a float due to `/`) |
+
+**Limitations:**
+- Module member access supports calling module functions (`mod.fn(...)`), not reading non-function variables or passing keyword arguments.
+- Module paths outside the current working directory are rejected.
+
+---
+
+## 37. Classes, Objects, and Inheritance
+
+**Syntax:**
+
+```text
+class ClassName {
+    fn init(params) {
+        this.prop = value
+    }
+
+    fn method() {
+        ...
+    }
+}
+
+class SubClass extends ClassName {
+    fn init(params) {
+        parent.init(params)
+    }
+}
+```
+
+- Calling `ClassName(...)` creates an `ORCAInstance` and automatically runs `init` if defined.
+- Inside instance methods, `this` refers to the current instance and `parent` accesses the parent class's methods via `ORCAParent`.
+- Outside methods, instance properties can be read and assigned directly via `obj.prop` (including `+=`, `-=`, `*=`, `/=`, `%=`, `++`, and `--`).
+
+```text
+class Animal {
+    fn init(name) {
+        this.name = name
+    }
+
+    fn speak() {
+        display(this.name + " speaks")
+    }
+}
+
+class Dog extends Animal {
+    fn init(name) {
+        parent.init(name)
+        this.treats = 0
+    }
+
+    fn speak() {
+        parent.speak()
+        this.treats++
+        display(this.name + " barks")
+    }
+}
+
+d = Dog("Rex")
+d.speak()
+display(d.treats)
+```
+
+Expected output:
+
+```text
+Rex speaks
+Rex barks
+1
+```
+
+**Limitations:**
+- Only single inheritance (`extends Parent`) is supported.
+- Using `this` or `parent` outside an instance method raises `OrcaRuntimeError`.
+- Calling a class with arguments when no `init` method exists raises `OrcaTypeError`.
+
+---
+
+## 38. File and Directory Operations
+
+All file and directory built-ins resolve paths against the current working directory (`Path.cwd().resolve()`) and reject path traversal outside it (`OrcaRuntimeError`).
+
+| Function | Arguments | Description |
+|---|---|---|
+| `read(path)` | 1 string | Reads and returns UTF-8 file contents as a string |
+| `write(path, content)` | 2 strings | Writes/overwrites UTF-8 file contents; returns `null` |
+| `append(path, content)` | 2 strings | Appends UTF-8 text to a file; returns `null` |
+| `replace(path, old_text, new_text)` | 3 strings | Replaces occurrences of `old_text` with `new_text` in an existing file |
+| `rename(old_path, new_path)` | 2 strings | Renames a file (errors if source missing or destination exists) |
+| `copy(source, destination)` | 2 strings | Copies a file using `shutil.copy2` (errors if destination exists) |
+| `delete(path)` | 1 string | Deletes a file (not a directory) |
+| `exists(path)` | 1 string | Returns `true` if the path exists, else `false` |
+| `create_dir(path)` | 1 string | Creates a directory (including parent dirs); errors if it already exists |
+| `list_dir(path)` | 1 string | Returns a sorted list of entry names in the directory |
+| `remove_dir(path)` | 1 string | Removes an empty directory (cannot remove the working directory) |
+
+```text
+write("demo.txt", "Hello ORCA")
+append("demo.txt", " V2!")
+replace("demo.txt", "V2", "V2.0.0")
+display(read("demo.txt"))
+display(exists("demo.txt"))
+delete("demo.txt")
+```
+
+Expected output:
+
+```text
+Hello ORCA V2.0.0
+true
+```
+
+---
+
+## 39. Random Number Generation
+
+**Syntax:** `random(min, max)`
+
+Returns a random integer between `min` and `max` inclusive (`python_random.randint(min, max)`).
+
+```text
+roll = random(1, 6)
+display(roll)
+```
+
+**Limitations:**
+- Both arguments must be integers (booleans are rejected with `OrcaTypeError`).
+- Passing `min > max` raises `OrcaRuntimeError: Minimum cannot be greater than maximum`.

@@ -3,7 +3,7 @@ class Environment:
         self.values = {}
         self.parent = parent
         self.scope_type = scope_type
-        self.nonlocal_names = set()
+        self.outer_names = set()
         self.assigned_names = set()
 
     def define(self, name, value):
@@ -20,23 +20,22 @@ class Environment:
 
         raise KeyError(name)
 
-    def declare_nonlocal(self, name):
+    def declare_outer(self, name):
         if self.scope_type != "function":
-            raise ValueError("nonlocal can only be used inside a function")
+            raise ValueError("outer can only be used inside a function")
 
-        if name in self.nonlocal_names:
-            raise ValueError(f"Duplicate nonlocal declaration '{name}'")
+        if name in self.outer_names:
+            raise ValueError(f"Duplicate outer declaration '{name}'")
 
         if name in self.values or name in self.assigned_names:
             raise ValueError(
-                f"Cannot declare '{name}' as nonlocal after assignment"
+                f"Cannot declare '{name}' as outer after assignment"
             )
 
-        self.nonlocal_names.add(name)
-    
+        self.outer_names.add(name)
+
     def assign(self, name, value):
-        # Update existing variable in current scope.
-            # Track assignments inside the nearest function.
+        # Track assignments inside the nearest function.
         current = self
 
         while current is not None:
@@ -45,6 +44,8 @@ class Environment:
                 break
 
             current = current.parent
+
+        # Update existing variable in current scope.
         if name in self.values:
             self.values[name] = value
             return
@@ -57,8 +58,8 @@ class Environment:
             while current is not None:
                 if current.scope_type == "function":
                     # Let the function environment handle
-                    # nonlocal declarations.
-                    if name in current.nonlocal_names:
+                    # outer declarations.
+                    if name in current.outer_names:
                         current.assign(name, value)
                         return
 
@@ -79,7 +80,7 @@ class Environment:
 
         # Function scope.
         if self.scope_type == "function":
-            if name in self.nonlocal_names:
+            if name in self.outer_names:
                 current = self.parent
 
                 while current is not None:
@@ -94,7 +95,7 @@ class Environment:
 
                 raise KeyError(
                     f"Cannot find enclosing variable '{name}' "
-                    "for nonlocal assignment"
+                    "for outer assignment"
                 )
 
             self.values[name] = value
